@@ -1,1 +1,49 @@
-# claude-video-chat-application
+# Claude Meet
+
+שיחות וידאו פרטיות דרך קישור. Claude יכול להצטרף: הוא מתמלל, מסכם בסוף, ומתקן בכתב רק כשנאמרה טעות עובדתית ברורה.
+
+## העלאה לאוויר
+
+1. פתחו חשבונות ב-[LiveKit Cloud](https://cloud.livekit.io) (וידאו), [ElevenLabs](https://elevenlabs.io) (תמלול), [Claude Console](https://platform.claude.com) (סיכום ותיקונים) ו-[Netlify](https://app.netlify.com) (האתר).
+2. ב-Netlify, תחת Environment variables, הגדירו:
+
+| משתנה | מה זה |
+|---|---|
+| `HOST_PASSWORD` | סיסמה ארוכה לפתיחת שיחות |
+| `API_KEY` | מפתח ארוך ואקראי ל-API (`openssl rand -hex 32`) |
+| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | מהגדרות הפרויקט ב-LiveKit |
+| `ELEVENLABS_API_KEY` | מ-ElevenLabs |
+| `ANTHROPIC_API_KEY` | מ-Claude Console |
+| `STT_MODEL`, `CHECK_INTERVAL_SECONDS` | לא חובה. ברירת מחדל: `scribe_v2_realtime`, `20` |
+
+3. פרסמו: `npx netlify-cli deploy --build --prod`. אחרי שינוי משתנים צריך לפרסם שוב.
+4. ב-LiveKit, תחת Webhooks, הוסיפו `https://<האתר>/api/livekit-webhook`. כך הסיכום נכתב גם אם כולם יצאו בלי ללחוץ "סיום לכולם" (כ-10 דקות אחרי שהאחרון יצא).
+
+## API
+
+יצירת שיחה, צירוף Claude וסיום דורשים `Authorization: Bearer <API_KEY>`.
+
+| בקשה | פעולה |
+|---|---|
+| `POST /api/meetings` `{"title","language":"he\|en\|auto","claude":true}` | יוצר שיחה. מחזיר `id`, `link`, `hostKey` |
+| `POST /api/meetings/:id/claude` `{"active":true}` | מצרף או מוציא את Claude |
+| `POST /api/meetings/:id/end` | מסיים לכולם ומתחיל סיכום |
+| `GET /api/meetings/:id` | פרטים ומצב: `open`, `summarizing`, `done`, `failed` |
+| `GET /api/meetings/:id/result` | סיכום, תיקונים ותמלול |
+
+```bash
+curl -X POST https://<האתר>/api/meetings -H "Authorization: Bearer $API_KEY" \
+  -H 'content-type: application/json' -d '{"title":"פגישת צוות","claude":true}'
+```
+
+## חשוב לדעת
+
+- **הקישור הוא המפתח.** מי שמחזיק בו יכול להיכנס לשיחה וגם לקרוא את הסיכום והתמלול אחריה.
+- כשיש Claude בשיחה, הדיבור נשלח ל-ElevenLabs והטקסט ל-Anthropic. התמלול והסיכום נשמרים ב-Netlify Blobs עד שמוחקים אותם משם. הווידאו והאודיו לא מוקלטים.
+- Claude יכול לטעות או לפספס טעות, והתמלול יכול לשמוע מילים לא נכון.
+- רק מי שמדבר מחזיק חיבור תמלול פתוח. מספר החיבורים במקביל תלוי בתוכנית ב-ElevenLabs.
+
+## פיתוח
+
+`npm run dev` (עם `.env` לפי `.env.example`), `npm test`, ובדיקה מלאה: `LIVEKIT_BIN=<livekit-server> node tests/e2e.mjs`.
+התכנון: [docs/design.md](docs/design.md).

@@ -1,0 +1,27 @@
+export type Status = "open" | "summarizing" | "done" | "failed";
+
+export interface Summary {
+  overview: string;
+  topics: { title: string; points: string[] }[];
+  decisions: string[];
+  actionItems: { task: string; owner: string | null; due: string | null }[];
+  openQuestions: string[];
+}
+
+export interface Meeting {
+  id: string;
+  title: string;
+  language: string;
+  createdAt: number;
+  endedAt?: number;
+  hostKeyHash: string;
+  claude: boolean;
+  status: Status;
+  summary?: Summary;
+}
+
+export interface Line { id: string; t: number; text: string }
+export interface SpeakerLog { name: string; lines: Line[] }
+export interface SpokenLine extends Line { identity: string; name: string }
+export interface Correction { id: string; t: number; speaker: string; quote: string; correction: string }
+export interface CheckState { nextAt: number; seen: Record<string, number> }

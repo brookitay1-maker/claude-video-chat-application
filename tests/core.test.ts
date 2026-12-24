@@ -1,0 +1,173 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createMeeting, type Deps, internalSignature, meetingRoute, runSummary, validSignature } from "../netlify/lib/core.ts";
+import type { Kv } from "../netlify/lib/store.ts";
+
+function memoryKv(): Kv {
+  const data = new Map<string, { v: string; e: number }>();
+  let n = 0;
+  return {
+    async get(k) { const r = data.get(k); return r ? { value: JSON.parse(r.v), etag: String(r.e) } : null; },
+    async set(k, v, etag) {
+      const cur = data.get(k);
+      if (etag === null && cur) return false;
+      if (etag && String(cur?.e) !== etag) return false;
+      data.set(k, { v: JSON.stringify(v), e: ++n });
+      return true;
+    },
+    async list(p) { return [...data.keys()].filter((k) => k.startsWith(p)); },
+  };
+}
+
+let d: Deps, clock: number;
+const summary = { overview: "סיכום", topics: [], decisions: [], actionItems: [], openQuestions: [] };
+const post = (b: unknown = {}, headers: Record<string, string> = {}) =>
+  new Request("https://x.test/api", { method: "POST", body: JSON.stringify(b), headers });
+const as = (who: string) => ({ authorization: `Bearer tok-${who}` });
+
+beforeEach(() => {
+  clock = 1_000_000;
+  d = {
+    kv: memoryKv(),
+    rooms: {
+      url: "wss://lk",
+      token: async (_r, i) => `tok-${i}`,
+      verify: async (t) => (t.startsWith("tok-") ? { identity: t.slice(4), name: t.slice(4).toUpperCase() } : null),
+      count: async () => 3,
+      setClaude: vi.fn(async () => {}), send: vi.fn(async () => {}), close: vi.fn(async () => {}),
+      finishedRoom: async () => null,
+    },
+    brain: { check: vi.fn(async () => []), summarize: vi.fn(async () => summary) },
+    sttToken: async () => "stt",
+    startSummary: vi.fn(async () => {}),
+    config: { hostPassword: "pw", apiKey: "key", sttModel: "m", checkEveryMs: 20_000 },
+    now: () => clock,
+  };
+});
+
+const create = async (b: object = { password: "pw", claude: true }) => (await createMeeting(post(b), d)).json();
+const call = async (id: string, action: string, b?: unknown, h?: Record<string, string>) => {
+  const r = await meetingRoute(post(b, h), id, action, d);
+  return { status: r.status, data: await r.json() };
+};
+const say = (id: string, who: string, lid: string, text: string) => call(id, "transcript", { lines: [{ id: lid, text }] }, as(who));
+const result = async (id: string) => (await meetingRoute(new Request("https://x.test"), id, "result", d)).json();
+
+describe("access", () => {
+  it("needs the password or the API key to create a meeting", async () => {
+    expect((await createMeeting(post({ password: "no" }), d)).status).toBe(401);
+    expect((await createMeeting(post({}), d)).status).toBe(401);
+    expect((await createMeeting(post({}, { authorization: "Bearer key" }), d)).status).toBe(201);
+    d.config.hostPassword = d.config.apiKey = undefined;
+    expect((await createMeeting(post({ password: "" }), d)).status).toBe(401);
+  });
+  it("lets only the host control Claude and end the call", async () => {
+    const m = await create();
+    for (const a of ["claude", "end"]) expect((await call(m.id, a, { active: true }, as("dana"))).status).toBe(403);
+    expect((await call(m.id, "claude", { active: false }, { "x-host-key": m.hostKey })).data).toEqual({ claude: false });
+  });
+  it("never exposes the host key hash", async () => {
+    const m = await create();
+    expect(JSON.stringify(await result(m.id))).not.toContain("hostKey");
+  });
+  it("rejects people outside the call and unknown meetings", async () => {
+    const m = await create();
+    for (const a of ["stt-token", "transcript", "check"]) expect((await call(m.id, a)).status).toBe(401);
+    expect((await call("nope", "join", { name: "a" })).status).toBe(404);
+  });
+  it("gives no transcription token when Claude is out", async () => {
+    const m = await create({ password: "pw" });
+    expect((await call(m.id, "stt-token", {}, as("a"))).status).toBe(409);
+  });
+  it("signs the background call", () => {
+    expect(validSignature("a", "s", internalSignature("a", "s"))).toBe(true);
+    expect(validSignature("b", "s", internalSignature("a", "s"))).toBe(false);
+  });
+});
+
+describe("transcript", () => {
+  it("merges speakers in time order and ignores repeated deliveries", async () => {
+    const m = await create();
+    await say(m.id, "a", "1", "first"); clock += 1000;
+    await say(m.id, "b", "2", "second"); clock += 1000;
+    await say(m.id, "a", "3", "third"); await say(m.id, "a", "3", "third");
+    expect((await result(m.id)).transcript.map((l: any) => `${l.name}:${l.text}`)).toEqual(["A:first", "B:second", "A:third"]);
+  });
+  it("keeps lines from people talking at once", async () => {
+    const m = await create();
+    await Promise.all(Array.from({ length: 30 }, (_, i) => say(m.id, `p${i}`, `l${i}`, "hi")));
+    expect((await result(m.id)).transcript).toHaveLength(30);
+  });
+});
+
+describe("corrections", () => {
+  it("checks each line once, one check at a time", async () => {
+    const m = await create();
+    await say(m.id, "a", "1", "one");
+    const [x, y] = await Promise.all([call(m.id, "check", {}, as("a")), call(m.id, "check", {}, as("b"))]);
+    expect([x.data.checked, y.data.checked].sort()).toEqual([false, true]);
+    clock += 20_000;
+    await say(m.id, "a", "2", "two");
+    await call(m.id, "check", {}, as("a"));
+    const second = vi.mocked(d.brain.check).mock.calls[1];
+    expect(second.map((ls) => ls.map((l) => l.text))).toEqual([["one"], ["two"]]);
+  });
+  it("stays silent when nothing is wrong, and speaks when something is", async () => {
+    const m = await create();
+    await say(m.id, "a", "1", "ok");
+    await call(m.id, "check", {}, as("a"));
+    expect(d.rooms.send).not.toHaveBeenCalled();
+    clock += 20_000;
+    vi.mocked(d.brain.check).mockResolvedValue([{ id: "2", speaker: "A", quote: "q", correction: "c" }]);
+    await say(m.id, "a", "2", "wrong");
+    await call(m.id, "check", {}, as("a"));
+    expect(d.rooms.send).toHaveBeenCalledWith(m.id, "correction", expect.objectContaining({ correction: "c" }));
+    expect((await result(m.id)).corrections).toHaveLength(1);
+  });
+  it("tries the same lines again after a failure", async () => {
+    const m = await create();
+    vi.mocked(d.brain.check).mockRejectedValueOnce(new Error("busy"));
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    await say(m.id, "a", "1", "one");
+    expect((await call(m.id, "check", {}, as("a"))).data.checked).toBe(false);
+    clock += 20_000;
+    await call(m.id, "check", {}, as("a"));
+    expect(vi.mocked(d.brain.check).mock.calls[1][1]).toHaveLength(1);
+  });
+});
+
+describe("ending", () => {
+  it("closes the room, summarizes once and blocks new joins", async () => {
+    const m = await create();
+    const h = { "x-host-key": m.hostKey };
+    await say(m.id, "a", "1", "one");
+    await call(m.id, "end", {}, h); await call(m.id, "end", {}, h);
+    expect(d.rooms.close).toHaveBeenCalledTimes(1);
+    expect(d.startSummary).toHaveBeenCalledTimes(1);
+    expect((await call(m.id, "join", { name: "x" })).status).toBe(410);
+    expect((await say(m.id, "a", "2", "late words")).status).toBe(200);
+    await runSummary(m.id, d, 0);
+    expect(await result(m.id)).toMatchObject({ status: "done", summary, transcript: [{}, {}] });
+    clock += 61_000;
+    expect((await say(m.id, "a", "3", "too late")).status).toBe(410);
+  });
+  it("can be retried when the summary fails", async () => {
+    const m = await create();
+    const h = { "x-host-key": m.hostKey };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(d.brain.summarize).mockRejectedValueOnce(new Error("down"));
+    await say(m.id, "a", "1", "one");
+    await call(m.id, "end", {}, h);
+    await runSummary(m.id, d, 0);
+    expect((await result(m.id)).status).toBe("failed");
+    await call(m.id, "end", {}, h);
+    await runSummary(m.id, d, 0);
+    expect((await result(m.id)).status).toBe("done");
+  });
+  it("does not call Claude for a silent meeting", async () => {
+    const m = await create();
+    await call(m.id, "end", {}, { "x-host-key": m.hostKey });
+    await runSummary(m.id, d, 0);
+    expect(d.brain.summarize).not.toHaveBeenCalled();
+    expect(await result(m.id)).toMatchObject({ status: "done", summary: null });
+  });
+});

@@ -1,0 +1,249 @@
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import type { Brain } from "./claude.ts";
+import type { Rooms } from "./livekit.ts";
+import { type Kv, update } from "./store.ts";
+import type { CheckState, Correction, Line, Meeting, SpeakerLog, SpokenLine } from "./types.ts";
+
+export interface Deps {
+  kv: Kv;
+  rooms: Rooms;
+  brain: Brain;
+  sttToken(): Promise<string>;
+  /** Starts the background summary for a meeting. */
+  startSummary(id: string, origin: string): Promise<void>;
+  config: { hostPassword?: string; apiKey?: string; sttModel: string; sttUrl?: string; checkEveryMs: number };
+  now(): number;
+}
+
+const json = (data: unknown, status = 200) =>
+  Response.json(data, { status, headers: { "cache-control": "no-store" } });
+const fail = (status: number, error: string) => json({ error }, status);
+
+const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+const same = (a: string, b: string) => timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b)));
+const bearer = (req: Request) => req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
+const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+const body = async (req: Request): Promise<Record<string, unknown>> => {
+  try {
+    const b = await req.json();
+    return b && typeof b === "object" ? (b as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+};
+
+const K = {
+  meeting: (id: string) => `meeting/${id}`,
+  log: (id: string, who: string) => `transcript/${id}/${who}`,
+  corrections: (id: string) => `corrections/${id}`,
+  check: (id: string) => `check/${id}`,
+};
+
+/** Lines spoken just before the end may arrive a little late. */
+const LATE_MS = 60_000;
+
+const hasApiKey = (req: Request, d: Deps) => !!d.config.apiKey && same(bearer(req), d.config.apiKey);
+const isHost = (req: Request, m: Meeting, d: Deps) =>
+  hasApiKey(req, d) || same(sha(req.headers.get("x-host-key") ?? ""), m.hostKeyHash);
+
+const publicMeeting = (m: Meeting) => ({
+  id: m.id, title: m.title, language: m.language, createdAt: m.createdAt, endedAt: m.endedAt ?? null, claude: m.claude, status: m.status,
+});
+
+export async function createMeeting(req: Request, d: Deps): Promise<Response> {
+  if (req.method !== "POST") return fail(405, "method not allowed");
+  const b = await body(req);
+  const passwordOk = !!d.config.hostPassword && typeof b.password === "string" && same(b.password, d.config.hostPassword);
+  if (!passwordOk && !hasApiKey(req, d)) return fail(401, "wrong password");
+  const id = randomBytes(16).toString("base64url");
+  const hostKey = randomBytes(24).toString("base64url");
+  const m: Meeting = {
+    id,
+    title: text(b.title, 120) || "שיחה חדשה",
+    language: b.language === "en" || b.language === "auto" ? b.language : "he",
+    createdAt: d.now(),
+    hostKeyHash: sha(hostKey),
+    claude: b.claude === true,
+    status: "open",
+  };
+  await d.kv.set(K.meeting(id), m, null);
+  return json({ ...publicMeeting(m), link: new URL(`/m/${id}`, req.url).href, hostKey }, 201);
+}
+
+async function transcript(id: string, kv: Kv): Promise<SpokenLine[]> {
+  const prefix = `transcript/${id}/`;
+  const logs = await Promise.all((await kv.list(prefix)).map(async (key) => {
+    const log = await kv.get<SpeakerLog>(key);
+    return (log?.value.lines ?? []).map((l) => ({ ...l, identity: key.slice(prefix.length), name: log!.value.name }));
+  }));
+  return logs.flat().sort((a, b) => a.t - b.t);
+}
+
+const corrections = async (id: string, kv: Kv) => (await kv.get<Correction[]>(K.corrections(id)))?.value ?? [];
+
+export async function finish(id: string, d: Deps, origin: string): Promise<Meeting | null> {
+  let started = false;
+  const m = await update<Meeting>(d.kv, K.meeting(id), (x) => {
+    // A background function lives at most 15 minutes; after that a stuck summary may be retried.
+    const stuck = x.status === "summarizing" && d.now() - (x.endedAt ?? 0) > 16 * 60_000;
+    started = x.status === "open" || x.status === "failed" || stuck;
+    return started ? { ...x, status: "summarizing", endedAt: x.endedAt ?? d.now() } : null;
+  });
+  if (m && started) {
+    try {
+      await d.rooms.close(id);
+      await d.startSummary(id, origin);
+    } catch (e) {
+      console.error("could not finish the meeting", e);
+      return update<Meeting>(d.kv, K.meeting(id), (x) => ({ ...x, status: "failed" }));
+    }
+  }
+  return m;
+}
+
+export async function meetingRoute(req: Request, id: string, action: string, d: Deps): Promise<Response> {
+  const found = await d.kv.get<Meeting>(K.meeting(id));
+  if (!found) return fail(404, "meeting not found");
+  const m = found.value;
+
+  if (req.method === "GET") {
+    if (action === "") return json(publicMeeting(m));
+    if (action === "result") {
+      const [lines, fixes] = await Promise.all([transcript(id, d.kv), corrections(id, d.kv)]);
+      return json({
+        ...publicMeeting(m),
+        summary: m.summary ?? null,
+        corrections: fixes,
+        transcript: lines.map(({ id, t, name, text }) => ({ id, t, name, text })),
+      });
+    }
+    return fail(404, "not found");
+  }
+  if (req.method !== "POST") return fail(405, "method not allowed");
+
+  switch (action) {
+    case "join": {
+      if (m.status !== "open") return fail(410, "meeting ended");
+      const name = text((await body(req)).name, 60);
+      if (!name) return fail(400, "name is required");
+      const [token, participants] = await Promise.all([
+        d.rooms.token(id, randomBytes(8).toString("hex"), name),
+        d.rooms.count(id),
+      ]);
+      return json({ token, url: d.rooms.url, participants, claude: m.claude, title: m.title, language: m.language });
+    }
+    case "claude": {
+      if (!isHost(req, m, d)) return fail(403, "host only");
+      const on = (await body(req)).active === true;
+      const next = await update<Meeting>(d.kv, K.meeting(id), (x) => (x.status === "open" ? { ...x, claude: on } : null));
+      if (next?.status !== "open") return fail(410, "meeting ended");
+      await d.rooms.setClaude(id, on);
+      return json({ claude: on });
+    }
+    case "end": {
+      if (!isHost(req, m, d)) return fail(403, "host only");
+      return json(publicMeeting((await finish(id, d, new URL(req.url).origin))!), 202);
+    }
+  }
+
+  // Everything below is called by people inside the call, using their call token.
+  const who = await d.rooms.verify(bearer(req), id);
+  if (!who) return fail(401, "not in this meeting");
+
+  switch (action) {
+    case "stt-token": {
+      if (!m.claude || m.status !== "open") return fail(409, "claude is not in the meeting");
+      return json({ token: await d.sttToken(), model: d.config.sttModel, baseUri: d.config.sttUrl ?? null });
+    }
+    case "transcript": {
+      const late = m.endedAt ? d.now() - m.endedAt > LATE_MS : false;
+      if (late) return fail(410, "meeting ended");
+      const raw = (await body(req)).lines;
+      const lines: Line[] = (Array.isArray(raw) ? raw.slice(0, 50) : []).flatMap((l) => {
+        const lid = text(l?.id, 40), t = text(l?.text, 4000);
+        const age = Math.min(Math.max(Number(l?.ageMs) || 0, 0), 600_000);
+        return lid && t ? [{ id: lid, t: d.now() - age, text: t }] : [];
+      });
+      if (!lines.length) return fail(400, "no lines");
+      const key = K.log(id, who.identity);
+      const fresh = { name: who.name, lines };
+      if (!(await d.kv.get(key)) && (await d.kv.set(key, fresh, null))) return json({ saved: lines.length });
+      await update<SpeakerLog>(d.kv, key, (log) => {
+        const have = new Set(log.lines.map((l) => l.id));
+        const add = lines.filter((l) => !have.has(l.id));
+        return add.length ? { ...log, lines: [...log.lines, ...add] } : null;
+      });
+      return json({ saved: lines.length });
+    }
+    case "check":
+      return m.claude && m.status === "open" ? check(id, d) : json({ checked: false });
+  }
+  return fail(404, "not found");
+}
+
+/** At most one check runs at a time, whoever asks for it. */
+async function check(id: string, d: Deps): Promise<Response> {
+  const key = K.check(id);
+  const start = d.now();
+  const cur = await d.kv.get<CheckState>(key);
+  if (cur && cur.value.nextAt > start) return json({ checked: false, retryInMs: cur.value.nextAt - start });
+  const seen = cur?.value.seen ?? {};
+  // The lease outlives the function's time limit, so a crashed check frees itself.
+  if (!(await d.kv.set(key, { nextAt: start + 32_000, seen }, cur?.etag ?? null))) {
+    return json({ checked: false, retryInMs: d.config.checkEveryMs });
+  }
+
+  const all = await transcript(id, d.kv);
+  const position: Record<string, number> = {};
+  const isNew = all.map((l) => (position[l.identity] = (position[l.identity] ?? 0) + 1) > (seen[l.identity] ?? 0));
+  const fresh = all.filter((_, i) => isNew[i]);
+  const release = (s: Record<string, number>) => d.kv.set(key, { nextAt: start + d.config.checkEveryMs, seen: s });
+
+  if (!fresh.length) {
+    await release(seen);
+    return json({ checked: true, corrections: 0 });
+  }
+  try {
+    const found = await d.brain.check(all.filter((_, i) => !isNew[i]).slice(-30), fresh);
+    if (found.length) {
+      const stamped = found.map((c) => ({ ...c, t: d.now() }));
+      await d.kv.set(K.corrections(id), [...(await corrections(id, d.kv)), ...stamped]);
+      for (const c of stamped) await d.rooms.send(id, "correction", c);
+    }
+    await release(position);
+    return json({ checked: true, corrections: found.length });
+  } catch (e) {
+    console.error("check failed", e);
+    await release(seen); // the same lines are tried again next time
+    return json({ checked: false, retryInMs: d.config.checkEveryMs });
+  }
+}
+
+export async function runSummary(id: string, d: Deps, settleMs = 8000): Promise<void> {
+  await new Promise((r) => setTimeout(r, settleMs)); // let the last spoken lines arrive
+  const m = (await d.kv.get<Meeting>(K.meeting(id)))?.value;
+  if (!m || m.status !== "summarizing") return;
+  try {
+    const lines = await transcript(id, d.kv);
+    const summary = lines.length ? await d.brain.summarize(m.title, m.language, lines, await corrections(id, d.kv)) : undefined;
+    await update<Meeting>(d.kv, K.meeting(id), (x) => ({ ...x, status: "done", summary }));
+  } catch (e) {
+    console.error("summary failed", e);
+    await update<Meeting>(d.kv, K.meeting(id), (x) => ({ ...x, status: "failed" }));
+  }
+}
+
+export async function webhook(req: Request, d: Deps): Promise<Response> {
+  try {
+    const id = await d.rooms.finishedRoom(await req.text(), req.headers.get("authorization"));
+    if (id) await finish(id, d, new URL(req.url).origin);
+    return json({ ok: true });
+  } catch (e) {
+    console.error("webhook rejected", e);
+    return fail(401, "invalid webhook");
+  }
+}
+
+export const internalSignature = (id: string, secret: string) =>
+  createHmac("sha256", secret).update(`summarize:${id}`).digest("hex");
+export const validSignature = (id: string, secret: string, given: string) => same(internalSignature(id, secret), given);

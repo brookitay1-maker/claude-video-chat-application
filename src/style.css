@@ -1,0 +1,59 @@
+:root { --bg:#14211f; --raise:#1d2f2c; --line:#35504b; --ink:#eef4f1; --soft:#a5bab4; --sun:#f2b84b; --red:#e5674f; font-family:"Segoe UI",Rubik,Arial,sans-serif; font-size:16px; line-height:1.5; }
+* { box-sizing:border-box; }
+html,body,#root { height:100%; }
+body { margin:0; background:var(--bg); color:var(--ink); }
+h1 { font-size:2rem; line-height:1.2; margin:0; text-wrap:balance; }
+h2 { font-size:1.1rem; margin:0 0 .4rem; }
+p { margin:0; }
+a { color:var(--sun); }
+button,input,select { font:inherit; color:inherit; border-radius:10px; border:1px solid var(--line); background:var(--raise); padding:.6rem .9rem; min-height:44px; }
+button { cursor:pointer; }
+button:disabled { opacity:.55; cursor:default; }
+:focus-visible { outline:3px solid var(--sun); outline-offset:2px; }
+.primary,.accent { background:var(--sun)!important; border-color:var(--sun); color:#14211f!important; font-weight:600; }
+.muted { color:var(--soft); }
+.error { color:#ff9d88; }
+.page { max-width:44rem; margin:0 auto; padding:clamp(1.5rem,7vh,5rem) 1.25rem 3rem; display:grid; gap:1.25rem; align-content:start; }
+.narrow { max-width:29rem; }
+.stack { display:grid; gap:1rem; justify-items:stretch; }
+label { display:grid; gap:.3rem; }
+.lk-prejoin { width:100%; padding:0; background:none; }
+.lk-prejoin .lk-join-button { --lk-control-bg:var(--sun); --lk-control-hover-bg:var(--sun); color:#14211f; font-weight:600; }
+
+[data-lk-theme="default"] { --lk-bg:var(--bg); --lk-bg2:var(--raise); --lk-control-bg:var(--raise); --lk-control-hover-bg:var(--line); --lk-accent-bg:var(--sun); --lk-font-family:inherit; }
+.call { height:100dvh; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto; }
+.bar { display:flex; align-items:center; gap:.9rem; padding:.6rem 1rem; }
+.bar .title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.bar button { margin-inline-start:auto; white-space:nowrap; }
+.middle { display:flex; min-height:0; }
+.stage { position:relative; flex:1; min-width:0; min-height:0; }
+.stage .lk-grid-layout-wrapper,.stage .lk-focus-layout { height:100%; width:100%; }
+.claude,.note { position:absolute; inset-block-start:.9rem; inset-inline-start:.9rem; background:rgb(20 33 31 / .9); border:1px solid var(--line); border-radius:10px; padding:.4rem .8rem; display:flex; gap:.5rem; align-items:center; font-size:.9rem; z-index:2; }
+.note { inset-block-start:auto; inset-block-end:.9rem; }
+.dot { width:.6rem; height:.6rem; border-radius:50%; background:var(--sun); }
+.fix { position:absolute; z-index:3; inset-block-end:1rem; inset-inline:1rem; margin-inline:auto; max-width:32rem; background:#fff6e0; color:#14211f; border-radius:14px; padding:1rem 1.1rem; display:grid; gap:.5rem; }
+.fix .muted { color:#5a5237; }
+.fix button { justify-self:start; background:#14211f; color:#fff; }
+.panel { width:21rem; flex:none; max-width:100%; grid-template-columns:minmax(0,1fr); border-inline-start:1px solid var(--line); padding:1rem; display:grid; grid-template-rows:auto minmax(0,1fr) auto; gap:.6rem; }
+.list { overflow-y:auto; display:grid; gap:.7rem; align-content:start; overflow-wrap:anywhere; }
+.row { display:flex; gap:.5rem; }
+.row button { flex:none; }
+.row input { flex:1; min-width:0; }
+.corrected { background:#3b3522; border-radius:10px; padding:.5rem .7rem; }
+.controls { display:flex; flex-wrap:wrap; justify-content:center; gap:.5rem; padding:.7rem max(.7rem,env(safe-area-inset-left)) max(.7rem,env(safe-area-inset-bottom)); }
+.pair { display:flex; position:relative; }
+.pair .lk-button-menu { padding-inline:.8rem 1.4rem; }
+.lk-device-menu { z-index:20; }
+.controls .danger { background:var(--red); color:#1c0a06; font-weight:600; }
+.controls [aria-pressed="true"] { border-color:var(--sun); }
+.controls .pair [data-lk-enabled="false"] { background:#5b2b22; }
+.summary section,.summary details { display:grid; gap:.4rem; }
+.summary ul { margin:0; padding-inline-start:1.2rem; }
+.lead { font-size:1.15rem; }
+summary { cursor:pointer; min-height:44px; }
+details p { padding-block:.25rem; }
+@media (max-width:760px) {
+  .panel { position:absolute; inset:0; width:100%; z-index:5; background:var(--bg); border:0; }
+  .middle { position:relative; }
+  .controls .lk-button { padding:.55rem .7rem; font-size:.875rem; }
+}
