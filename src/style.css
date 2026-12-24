@@ -18,6 +18,10 @@ button:disabled { opacity:.55; cursor:default; }
 .stack { display:grid; gap:1rem; justify-items:stretch; }
 label { display:grid; gap:.3rem; }
 .lk-prejoin { width:100%; padding:0; background:none; }
+/* Name and join button come first, so they are visible on a phone without scrolling. */
+.lk-prejoin .lk-username-container { order:-1; }
+/* The library's 100% height made these cover the name field on narrow phones. */
+.lk-prejoin .lk-button-group { height:auto; }
 .lk-prejoin .lk-join-button { --lk-control-bg:var(--sun); --lk-control-hover-bg:var(--sun); color:#14211f; font-weight:600; }
 
 [data-lk-theme="default"] { --lk-bg:var(--bg); --lk-bg2:var(--raise); --lk-control-bg:var(--raise); --lk-control-hover-bg:var(--line); --lk-accent-bg:var(--sun); --lk-font-family:inherit; }

@@ -55,6 +55,7 @@ try {
     return p;
   };
   const enter = async (p, name) => {
+    await p.getByPlaceholder("השם שלך").click(); // a real click fails if something covers the field
     await p.getByPlaceholder("השם שלך").fill(name);
     await p.waitForTimeout(500);
     await p.getByRole("button", { name: "כניסה לשיחה" }).click();
@@ -67,6 +68,16 @@ try {
   await host.getByRole("button", { name: "העתקת קישור להזמנה" }).click();
   await host.getByRole("button", { name: "הקישור הועתק" }).waitFor();
   const link = await host.evaluate(() => navigator.clipboard.readText());
+  const phone = await open(link, { viewport: { width: 360, height: 640 }, isMobile: true, hasTouch: true });
+  await phone.getByRole("button", { name: "כניסה לשיחה" }).click();
+  await phone.getByText("כתבו את השם שלכם").waitFor();
+  assert.equal(await phone.evaluate(() => {
+    const r = document.getElementById("username").getBoundingClientRect();
+    return r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.id;
+  }), "username", "the name field must be visible and uncovered on a phone");
+  if (shots) await phone.screenshot({ path: `${shots}/prejoin.png`, fullPage: true });
+  await phone.close();
+  console.log("ok: a phone shows the name field and explains what is missing");
   await enter(host, "נועם");
   const t = Date.now();
   const [b, c] = await Promise.all([["דנה", {}], ["יוסי", { viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true }]].map(async ([n, o]) => { const p = await open(link, o); await enter(p, n); return p; }));

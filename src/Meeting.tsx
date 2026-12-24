@@ -21,6 +21,12 @@ export function MeetingPage({ id }: { id: string }) {
   }, [id]);
 
   async function join(choices: LocalUserChoices) {
+    choices = { ...choices, username: choices.username.trim() };
+    if (!choices.username) {
+      setError("כתבו את השם שלכם כדי להיכנס.");
+      document.getElementById("username")?.focus();
+      return;
+    }
     setError("");
     try {
       if (info?.mode === "direct") setSeat({ seat: await api.enter(id, choices.username), choices });
@@ -49,15 +55,17 @@ export function MeetingPage({ id }: { id: string }) {
         {(hostKey(id) || info.mode === "direct") && (
           <button onClick={() => copyInvite(id).then(setCopied)}>{copied ? "הקישור הועתק" : "העתקת קישור להזמנה"}</button>
         )}
+        {error && <p role="alert" className="error">{error}</p>}
         <PreJoin
           data-lk-theme="default"
           persistUserChoices
           joinLabel="כניסה לשיחה" micLabel="מיקרופון" camLabel="מצלמה" userLabel="השם שלך"
+          onValidate={() => true} // join() explains what is missing, instead of a locked button
           onSubmit={join}
           onError={() => setError("אין גישה למצלמה או למיקרופון. אפשר לאשר אותם בהגדרות הדפדפן, או להיכנס בלעדיהם.")}
         />
       </>}
-      {error && <p role="alert" className="error">{error}</p>}
+      {!info && error && <p role="alert" className="error">{error}</p>}
     </main>
   );
 }
