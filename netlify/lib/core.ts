@@ -204,7 +204,7 @@ async function check(id: string, d: Deps): Promise<Response> {
     return json({ checked: true, corrections: 0 });
   }
   try {
-    const found = await d.brain.check(all.filter((_, i) => !isNew[i]).slice(-30), fresh);
+    const found = await d.brain.check(all.filter((_, i) => !isNew[i]).slice(-30), fresh, await corrections(id, d.kv));
     if (found.length) {
       const stamped = found.map((c) => ({ ...c, t: d.now() }));
       await d.kv.set(K.corrections(id), [...(await corrections(id, d.kv)), ...stamped]);

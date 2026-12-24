@@ -122,7 +122,7 @@ export function capped(brain: Brain, kv: Kv, now: () => number, limits: { checks
     return ok;
   };
   return {
-    check: async (a, b) => ((await take("checks")) ? brain.check(a, b) : []),
+    check: async (...a) => ((await take("checks")) ? brain.check(...a) : []),
     async summarize(...a) {
       if (!(await take("summaries"))) throw new Error("daily summary limit reached");
       return brain.summarize(...a);

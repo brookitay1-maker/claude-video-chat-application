@@ -58,7 +58,7 @@ it("lets only the server speak as Claude, and knows callers by their seat", asyn
 it("stops calling Claude after the daily limit", async () => {
   let calls = 0;
   const brain = capped({ check: async () => { calls++; return []; }, summarize: async () => { calls++; return {} as any; } }, kv, () => 0, { checks: 2, summaries: 1 });
-  for (let i = 0; i < 5; i++) await brain.check([], []);
+  for (let i = 0; i < 5; i++) await brain.check([], [], []);
   expect(calls).toBe(2);
   await brain.summarize("", "", [], []);
   await expect(brain.summarize("", "", [], [])).rejects.toThrow("limit");

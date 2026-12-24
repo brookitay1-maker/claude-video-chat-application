@@ -110,7 +110,7 @@ describe("corrections", () => {
     await say(m.id, "a", "2", "two");
     await call(m.id, "check", {}, as("a"));
     const second = vi.mocked(d.brain.check).mock.calls[1];
-    expect(second.map((ls) => ls.map((l) => l.text))).toEqual([["one"], ["two"]]);
+    expect([second[0], second[1]].map((ls) => ls.map((l) => l.text))).toEqual([["one"], ["two"]]);
   });
   it("stays silent when nothing is wrong, and speaks when something is", async () => {
     const m = await create();
@@ -123,6 +123,10 @@ describe("corrections", () => {
     await call(m.id, "check", {}, as("a"));
     expect(d.rooms.send).toHaveBeenCalledWith(m.id, "correction", expect.objectContaining({ correction: "c" }));
     expect((await result(m.id)).corrections).toHaveLength(1);
+    clock += 20_000;
+    await say(m.id, "b", "3", "wrong again");
+    await call(m.id, "check", {}, as("b"));
+    expect(vi.mocked(d.brain.check).mock.calls[2][2]).toMatchObject([{ correction: "c" }]); // so it is not repeated
   });
   it("tries the same lines again after a failure", async () => {
     const m = await create();

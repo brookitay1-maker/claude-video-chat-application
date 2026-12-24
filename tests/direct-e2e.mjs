@@ -12,7 +12,7 @@ if (!site) {
     let raw = ""; for await (const c of q) raw += c;
     const content = JSON.parse(raw).messages[0].content;
     const out = content.includes("<new_lines>")
-      ? { corrections: [...content.matchAll(/\[([^\]]+)\] .*1965/g)].slice(0, 1).map((m) => ({ lineId: m[1], quote: "1965", correction: "המלחמה הסתיימה ב-1945." })) }
+      ? { corrections: (content.includes("1945") ? [] : [...content.matchAll(/\[([^\]]+)\] .*1965/g)]).slice(0, 1).map((m) => ({ lineId: m[1], quote: "1965", correction: "המלחמה הסתיימה ב-1945." })) }
       : { overview: "סיכום לדוגמה", topics: [], decisions: [], actionItems: [], openQuestions: [] };
     s.setHeader("content-type", "text/event-stream");
     const ev = (type, d) => s.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`);
@@ -119,7 +119,7 @@ try {
   assert.equal(await b.getByRole("button", { name: "צירוף Claude" }).count(), 0);
   await b.getByRole("button", { name: "צ׳אט" }).click();
   await host.getByRole("button", { name: "צירוף Claude" }).click();
-  await b.locator(".tile.claude", { hasText: "מקשיב ומתמלל" }).waitFor();
+  await b.locator(".tile.claude").waitFor(); // may already be speaking
   await b.getByRole("button", { name: "תמלול" }).click();
   await b.locator(".list p", { hasText: "1965" }).first().waitFor();
   await b.locator(".claude.speaking").waitFor({ timeout: 45_000 });
