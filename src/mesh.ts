@@ -29,7 +29,7 @@ export class Mesh {
     private id: string,
     private seat: Seat,
     private local: Local,
-    private on: { people(p: Person[]): void; chat(name: string, text: string): void; offline(off: boolean): void; lost(): void },
+    private on: { people(p: Person[]): void; chat(name: string, text: string): void; offline(off: boolean): void; lost(): void; line(name: string, l: { id: string; text: string }): void; server(m: any): void },
   ) {}
 
   start() { this.stopped = false; void this.poll(); }
@@ -49,8 +49,11 @@ export class Mesh {
     }
   }
 
-  say(text: string) {
-    for (const l of this.links.values()) if (l.channel.readyState === "open") l.channel.send(JSON.stringify({ chat: text }));
+  say(text: string) { this.tell({ chat: text }); }
+  line(l: { id: string; text: string }) { this.tell({ line: { id: l.id, text: l.text } }); }
+
+  private tell(m: unknown) {
+    for (const l of this.links.values()) if (l.channel.readyState === "open") l.channel.send(JSON.stringify(m));
   }
 
   private emit() { this.on.people([...this.links.values()].map((l) => ({ ...l.person }))); }
@@ -88,6 +91,7 @@ export class Mesh {
     }
     for (const m of r.messages) {
       try {
+        if (m.from === "claude") { this.on.server(JSON.parse(m.data)); continue; } // only the server can use this name
         await this.receive(m.from, JSON.parse(m.data), here.get(m.from)?.name ?? "אורח");
       } catch (e) {
         console.warn("bad connection details", e);
@@ -127,6 +131,7 @@ export class Mesh {
     link.channel.onmessage = (e) => {
       const m = JSON.parse(e.data);
       if (typeof m.chat === "string") this.on.chat(name, m.chat.slice(0, 2000));
+      if (typeof m.line?.text === "string") this.on.line(name, { id: String(m.line.id), text: m.line.text.slice(0, 4000) });
       if (m.bye) return this.drop(pid);
       if (m.state) { link.person.mic = !!m.state.mic; link.person.cam = !!m.state.cam; this.emit(); }
     };

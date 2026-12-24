@@ -1,5 +1,6 @@
 import type { RealtimeConnection } from "@elevenlabs/client";
 import { api } from "./api.ts";
+import { Uploader } from "./uploader.ts";
 
 const RATE = 16_000;
 const CHUNK = 1600; // 100 ms
@@ -58,11 +59,9 @@ export class Transcriber {
   private failures = 0;
   private stopped = false;
   private speechAt = 0;
-  private outbox: { id: string; text: string; at: number }[] = [];
-  private sending = false;
-  private checkTimer?: ReturnType<typeof setTimeout>;
+  private uploader: Uploader;
 
-  constructor(private o: Options) {}
+  constructor(private o: Options) { this.uploader = new Uploader(o.meetingId, o.token); }
 
   async listen(track: MediaStreamTrack | undefined) {
     if (track === this.track) return;
@@ -172,39 +171,14 @@ export class Transcriber {
     this.speechAt = 0;
     if (!text) return;
     const line = { id: crypto.randomUUID(), text, at };
-    this.outbox.push(line);
+    this.uploader.add(line);
     this.o.onLine(line);
-    void this.flush();
-  }
-
-  private async flush() {
-    if (this.sending || !this.outbox.length) return;
-    this.sending = true;
-    const batch = this.outbox.slice(0, 50);
-    try {
-      await api.transcript(this.o.meetingId, this.o.token, batch.map(({ id, text, at }) => ({ id, text, ageMs: Date.now() - at })));
-      this.outbox.splice(0, batch.length);
-      this.sending = false;
-      if (this.outbox.length) void this.flush();
-      else this.check();
-    } catch {
-      setTimeout(() => { this.sending = false; void this.flush(); }, 3000);
-    }
-  }
-
-  private check(delay = 0) {
-    clearTimeout(this.checkTimer);
-    if (this.stopped) return;
-    this.checkTimer = setTimeout(async () => {
-      const r = await api.check(this.o.meetingId, this.o.token).catch(() => null);
-      if (r?.retryInMs) this.check(r.retryInMs + Math.random() * 1000);
-    }, delay);
   }
 
   /** Stops listening, but first saves the sentence that was being said. */
   async stop() {
     this.stopped = true;
-    clearTimeout(this.checkTimer);
+    this.uploader.stop();
     this.source?.disconnect();
     if (this.conn && this.state === "open" && this.speechAt) {
       this.send(base64(new Int16Array(CHUNK)), true);

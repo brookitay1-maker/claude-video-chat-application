@@ -1,8 +1,11 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import type { Correction, SpokenLine, Summary } from "./types.ts";
 
+// Netlify's AI Gateway supplies the key and address by itself, but does not pass beta headers on.
+const viaGateway = () => !!process.env.ANTHROPIC_BASE_URL;
 const MODEL = "claude-opus-5-6";
 const FALLBACK = { betas: ["server-side-fallback-2026-07-01" as const], fallbacks: "default" as const };
 
@@ -48,26 +51,30 @@ const clean = (s: string) => s.replace(/[<>\n]/g, " ");
 const render = (lines: SpokenLine[], ids: boolean) =>
   lines.map((l) => `${ids ? `[${l.id}] ` : ""}${clean(l.name)}: ${clean(l.text)}`).join("\n");
 
+interface Ask<T extends z.ZodType> { schema: T; system: string; effort: "low" | "medium"; maxTokens: number; content: string; timeout?: number }
+
+async function ask<T extends z.ZodType>(client: Anthropic, a: Ask<T>): Promise<{ refused: boolean; out: z.infer<T> | null }> {
+  const base = { model: MODEL, max_tokens: a.maxTokens, system: a.system, messages: [{ role: "user" as const, content: a.content }] };
+  const opts = a.timeout ? { timeout: a.timeout, maxRetries: 0 } : {};
+  const res = viaGateway()
+    ? await client.messages.stream({ ...base, output_config: { effort: a.effort, format: zodOutputFormat(a.schema) } }, opts).finalMessage()
+    : await client.beta.messages.stream({ ...base, ...FALLBACK, output_config: { effort: a.effort, format: betaZodOutputFormat(a.schema) } }, opts).finalMessage();
+  if (res.stop_reason === "refusal") return { refused: true, out: null };
+  if (res.stop_reason !== "end_turn" || !res.parsed_output) throw new Error(`Claude stopped early: ${res.stop_reason}`);
+  return { refused: false, out: res.parsed_output as z.infer<T> };
+}
+
 export function anthropicBrain(): Brain {
   const client = new Anthropic();
   return {
     async check(context, fresh) {
-      const res = await client.beta.messages.parse({
-        model: MODEL,
-        max_tokens: 4000,
-        ...FALLBACK,
-        system: CHECK_SYSTEM,
-        output_config: { effort: "low", format: betaZodOutputFormat(Corrections) },
-        messages: [{
-          role: "user",
-          content: `Today is ${new Date().toISOString().slice(0, 10)}.\n<earlier_lines>\n${render(context, false)}\n</earlier_lines>\n<new_lines>\n${render(fresh, true)}\n</new_lines>`,
-        }],
-        // Netlify stops a synchronous function after 30 seconds.
-      }, { timeout: 22_000, maxRetries: 0 });
-      if (res.stop_reason === "refusal") return [];
-      if (res.stop_reason !== "end_turn" || !res.parsed_output) throw new Error(`check: ${res.stop_reason}`);
+      const { out } = await ask(client, {
+        schema: Corrections, system: CHECK_SYSTEM, effort: "low", maxTokens: 4000,
+        timeout: 22_000, // the function itself has to answer in time
+        content: `Today is ${new Date().toISOString().slice(0, 10)}.\n<earlier_lines>\n${render(context, false)}\n</earlier_lines>\n<new_lines>\n${render(fresh, true)}\n</new_lines>`,
+      });
       const byId = new Map(fresh.map((l) => [l.id, l]));
-      return res.parsed_output.corrections.flatMap((c) => {
+      return (out?.corrections ?? []).flatMap((c) => {
         const line = byId.get(c.lineId);
         return line ? [{ id: line.id, speaker: line.name, quote: c.quote, correction: c.correction }] : [];
       });
@@ -75,19 +82,12 @@ export function anthropicBrain(): Brain {
 
     async summarize(title, language, lines, corrections) {
       const notes = corrections.map((c) => `${clean(c.speaker)} said "${clean(c.quote)}". Correction: ${clean(c.correction)}`).join("\n");
-      const res = await client.beta.messages.stream({
-        model: MODEL,
-        max_tokens: 32_000,
-        ...FALLBACK,
-        system: SUMMARY_SYSTEM,
-        output_config: { effort: "medium", format: betaZodOutputFormat(SummarySchema) },
-        messages: [{
-          role: "user",
-          content: `Meeting title: ${clean(title)}\nExpected language: ${language}\n<transcript>\n${render(lines, false)}\n</transcript>\n<corrections>\n${notes}\n</corrections>`,
-        }],
-      }).finalMessage();
-      if (res.stop_reason !== "end_turn" || !res.parsed_output) throw new Error(`summary: ${res.stop_reason}`);
-      return res.parsed_output;
+      const { out } = await ask(client, {
+        schema: SummarySchema, system: SUMMARY_SYSTEM, effort: "medium", maxTokens: 32_000,
+        content: `Meeting title: ${clean(title)}\nExpected language: ${language}\n<transcript>\n${render(lines, false)}\n</transcript>\n<corrections>\n${notes}\n</corrections>`,
+      });
+      if (!out) throw new Error("Claude declined to summarize");
+      return out;
     },
   };
 }

@@ -1,12 +1,12 @@
 import { expect, it } from "vitest";
-import { createDirect, directRoute, MAX_PEOPLE } from "../netlify/lib/direct.ts";
+import { capped, createDirect, directRooms, directRoute, MAX_PEOPLE } from "../netlify/lib/direct.ts";
 import type { Kv } from "../netlify/lib/store.ts";
 import type { Meeting } from "../netlify/lib/types.ts";
 
 const data = new Map<string, unknown>();
 const kv: Kv = {
   async get(k) { return data.has(k) ? { value: structuredClone(data.get(k)) as any } : null; },
-  async set(k, v) { data.set(k, structuredClone(v)); return true; },
+  async set(k, v, etag) { if (etag === null && data.has(k)) return false; data.set(k, structuredClone(v)); return true; },
   async list(p) { return [...data.keys()].filter((k) => k.startsWith(p)); },
   async del(k) { data.delete(k); },
 };
@@ -44,4 +44,22 @@ it("limits the size, and frees seats of people who left or vanished", async () =
   await call("leave", seats[0]);
   expect((await call("enter", { name: "extra" })).status).toBe(200);
   expect((await call("enter", { name: "later" }, 60_000)).status).toBe(200);
+});
+it("lets only the server speak as Claude, and knows callers by their seat", async () => {
+  const call = await setup();
+  const a = (await call("enter", { name: "a" })).data;
+  const id = [...data.keys()].find((k) => k.endsWith(a.pid))!.split("/")[1];
+  const rooms = directRooms(kv, () => 1000);
+  expect(await rooms.verify(`${a.pid}:${a.secret}`, id)).toEqual({ identity: a.pid, name: "a" });
+  expect(await rooms.verify(`${a.pid}:nope`, id)).toBeNull();
+  await rooms.send(id, "correction", { x: 1 });
+  expect((await call("signal", a)).data.messages).toEqual([{ from: "claude", data: '{"correction":{"x":1}}' }]);
+});
+it("stops calling Claude after the daily limit", async () => {
+  let calls = 0;
+  const brain = capped({ check: async () => { calls++; return []; }, summarize: async () => { calls++; return {} as any; } }, kv, () => 0, { checks: 2, summaries: 1 });
+  for (let i = 0; i < 5; i++) await brain.check([], []);
+  expect(calls).toBe(2);
+  await brain.summarize("", "", [], []);
+  await expect(brain.summarize("", "", [], [])).rejects.toThrow("limit");
 });

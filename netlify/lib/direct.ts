@@ -1,5 +1,8 @@
 import { randomBytes } from "node:crypto";
-import type { Kv } from "./store.ts";
+import type { Brain } from "./claude.ts";
+import { sha } from "./core.ts";
+import type { Rooms } from "./livekit.ts";
+import { type Kv, update } from "./store.ts";
 import type { Meeting } from "./types.ts";
 
 /**
@@ -25,10 +28,11 @@ const mailPrefix = (id: string, pid: string) => `mail/${id}/${pid}/`;
 
 export async function createDirect(req: Request, kv: Kv, now: number): Promise<Response> {
   const id = randomBytes(16).toString("base64url");
+  const hostKey = randomBytes(24).toString("base64url");
   const title = text((await body(req)).title, 120) || "שיחה חדשה";
-  const m: Meeting = { id, title, language: "he", createdAt: now, hostKeyHash: "", claude: false, status: "open", mode: "direct" };
+  const m: Meeting = { id, title, language: "he", createdAt: now, hostKeyHash: sha(hostKey), claude: false, status: "open", mode: "direct" };
   await kv.set(`meeting/${id}`, m, null);
-  return json({ id, title, mode: "direct", link: new URL(`/m/${id}`, req.url).href }, 201);
+  return json({ id, title, mode: "direct", link: new URL(`/m/${id}`, req.url).href, hostKey }, 201);
 }
 
 async function livePeers(id: string, kv: Kv, now: number) {
@@ -42,14 +46,14 @@ async function livePeers(id: string, kv: Kv, now: number) {
   return all.filter((p) => p !== null);
 }
 
+export const DIRECT_ACTIONS = ["enter", "signal", "leave"];
+
 export async function directRoute(req: Request, m: Meeting, action: string, kv: Kv, now: number): Promise<Response> {
-  if (req.method === "GET" && action === "") {
-    return json({ id: m.id, title: m.title, status: m.status, claude: false, mode: "direct", createdAt: m.createdAt, endedAt: null, language: m.language });
-  }
   if (req.method !== "POST") return json({ error: "not found" }, 404);
   const b = await body(req);
 
   if (action === "enter") {
+    if (m.status !== "open") return json({ error: "meeting ended" }, 410);
     const name = text(b.name, 60);
     if (!name) return json({ error: "name is required" }, 400);
     if ((await livePeers(m.id, kv, now)).length >= MAX_PEOPLE) return json({ error: "full" }, 409);
@@ -82,4 +86,46 @@ export async function directRoute(req: Request, m: Meeting, action: string, kv: 
     return json({ peers: peers.filter((p) => p.pid !== pid), messages: messages.filter(Boolean) });
   }
   return json({ error: "not found" }, 404);
+}
+
+/** Lets the shared meeting logic (transcript, corrections, summary) work for direct calls. */
+export function directRooms(kv: Kv, now: () => number): Rooms {
+  const broadcast = async (id: string, data: unknown) => {
+    const t = now();
+    await Promise.all((await livePeers(id, kv, t)).map((p) =>
+      kv.set(`${mailPrefix(id, p.pid)}${t}-${randomBytes(4).toString("hex")}`, { from: "claude", data: JSON.stringify(data) })));
+  };
+  return {
+    url: "",
+    token: async () => { throw new Error("direct calls have no provider token"); },
+    async verify(token, id) {
+      const [pid, secret] = token.split(":");
+      if (!/^[0-9a-f]{16}$/.test(pid)) return null;
+      const p = (await kv.get<Peer>(peerPrefix(id) + pid))?.value;
+      return p && p.secret === secret ? { identity: pid, name: p.name } : null;
+    },
+    count: async (id) => (await livePeers(id, kv, now())).length,
+    setClaude: (id, on) => broadcast(id, { claude: on }),
+    send: (id, topic, payload) => broadcast(id, { [topic]: payload }),
+    close: (id) => broadcast(id, { ended: true }),
+    finishedRoom: async () => null,
+  };
+}
+
+/** Without a host password anyone can open a call, so Claude's daily work is capped to protect the owner's credits. */
+export function capped(brain: Brain, kv: Kv, now: () => number, limits: { checks: number; summaries: number }): Brain {
+  const take = async (kind: "checks" | "summaries") => {
+    const key = `usage/${new Date(now()).toISOString().slice(0, 10)}/${kind}`;
+    if (await kv.set(key, 1, null)) return limits[kind] > 0;
+    let ok = false;
+    await update<number>(kv, key, (n) => ((ok = n < limits[kind]) ? n + 1 : null));
+    return ok;
+  };
+  return {
+    check: async (a, b) => ((await take("checks")) ? brain.check(a, b) : []),
+    async summarize(...a) {
+      if (!(await take("summaries"))) throw new Error("daily summary limit reached");
+      return brain.summarize(...a);
+    },
+  };
 }

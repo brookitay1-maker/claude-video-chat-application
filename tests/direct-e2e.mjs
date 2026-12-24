@@ -2,14 +2,34 @@
 // Without a URL it starts the local dev server.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const [site = "", shots] = process.argv.slice(2);
-let dev;
+let dev, mock;
 if (!site) {
-  dev = spawn("node", ["scripts/dev.mjs"], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, LIVEKIT_URL: "" } });
+  mock = createServer(async (q, s) => {
+    let raw = ""; for await (const c of q) raw += c;
+    const content = JSON.parse(raw).messages[0].content;
+    const out = content.includes("<new_lines>")
+      ? { corrections: [...content.matchAll(/\[([^\]]+)\] .*1965/g)].slice(0, 1).map((m) => ({ lineId: m[1], quote: "1965", correction: "המלחמה הסתיימה ב-1945." })) }
+      : { overview: "סיכום לדוגמה", topics: [], decisions: [], actionItems: [], openQuestions: [] };
+    s.setHeader("content-type", "text/event-stream");
+    const ev = (type, d) => s.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`);
+    ev("message_start", { message: { id: "m", type: "message", role: "assistant", model: "claude-opus-5-6", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } });
+    ev("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
+    ev("content_block_delta", { index: 0, delta: { type: "text_delta", text: JSON.stringify(out) } });
+    ev("content_block_stop", { index: 0 });
+    ev("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } });
+    ev("message_stop", {});
+    s.end();
+  }).listen(8898);
+}
+if (!site) {
+  dev = spawn("node", ["scripts/dev.mjs"], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, LIVEKIT_URL: "", ANTHROPIC_API_KEY: "x", ANTHROPIC_BASE_URL: "http://localhost:8898", CHECK_INTERVAL_SECONDS: "3" } });
   await new Promise((ok, no) => { dev.stdout.on("data", (d) => String(d).includes("Open http") && ok()); dev.on("exit", () => no(new Error("dev server exited"))); });
 }
+const MOCK_SPEECH = !site || process.argv.includes("--mock-speech");
 const base = site || "http://localhost:5173";
 const browser = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--auto-select-desktop-capture-source=Entire screen"] });
 try {
@@ -17,6 +37,19 @@ try {
   const open = async (url, opts = {}) => {
     const p = await (await browser.newContext({ viewport: { width: 1200, height: 720 }, permissions: ["camera", "microphone", "clipboard-read", "clipboard-write"], ...opts })).newPage();
     p.setDefaultTimeout(25_000);
+    // Test browsers have no speech service, so a stand-in "hears" two sentences.
+    if (MOCK_SPEECH) await p.addInitScript(() => {
+      window.SpeechRecognition = window.webkitSpeechRecognition = class {
+        start(track) {
+          if (track && track.kind !== "audio") throw new Error("wrong track");
+          if (window.__spoke) return; window.__spoke = true;
+          const say = (t, ms) => setTimeout(() => this.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: t } }] }), ms);
+          say("מלחמת העולם השנייה הסתיימה בשנת 1965", 500);
+          say("סיכמנו שדנה שולחת את ההצעה ללקוח עד יום ראשון", 1200);
+        }
+        stop() { setTimeout(() => this.onend?.(), 10); }
+      };
+    });
     p.on("pageerror", (e) => errors.push(e.message));
     await p.goto(url);
     return p;
@@ -69,9 +102,23 @@ try {
   await enter(c, "יוסי");
   await playing(host, 3);
   console.log("ok: leaving and coming back with the same link");
+  assert.equal(await b.getByRole("button", { name: "צירוף Claude" }).count(), 0);
+  await b.getByRole("button", { name: "צ׳אט" }).click();
+  await host.getByRole("button", { name: "צירוף Claude" }).click();
+  await b.getByText("Claude בשיחה. הדברים מתומללים").waitFor();
+  await b.getByRole("button", { name: "תמלול" }).click();
+  await b.locator(".list p", { hasText: "1965" }).first().waitFor();
+  await b.locator(".fix").waitFor({ timeout: 45_000 });
+  console.log("ok: Claude corrects:", await b.locator(".fix p").nth(1).innerText());
+  if (shots) await b.screenshot({ path: `${shots}/direct-claude.png` });
+  host.on("dialog", (d) => d.accept());
+  await host.getByRole("button", { name: "סיום לכולם" }).click();
+  await b.waitForURL("**/summary");
+  await b.locator(".lead").waitFor({ timeout: 90_000 });
+  console.log("ok: summary:", (await b.locator("main").innerText()).slice(0, 700));
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
-  dev?.kill();
+  dev?.kill(); mock?.close();
 }
 process.exit();

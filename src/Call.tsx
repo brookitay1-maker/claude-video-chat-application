@@ -6,12 +6,11 @@ import {
 import { ConnectionState, DisconnectReason, type RoomOptions, RoomEvent, Track } from "livekit-client";
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, copyInvite, type Correction, hostKey, type Joined } from "./api.ts";
+import { ClaudeNotices, type Entry, TranscriptPanel, useStickToEnd } from "./Panels.tsx";
 import { Transcriber } from "./transcriber.ts";
 
 /** From this size on, people enter muted: one open microphone can spoil the sound for everyone. */
 const BIG_CALL = 10;
-
-interface Entry { id: string; name: string; text: string; correction?: boolean }
 
 export default function Call({ id, call, choices }: { id: string; call: Joined; choices: LocalUserChoices }) {
   const [left, setLeft] = useState<"" | "left" | "failed">("");
@@ -157,19 +156,7 @@ function Stage({ id, call, enteredMuted }: { id: string; call: Joined; enteredMu
       <div className="middle">
         <section className="stage">
           <Tiles />
-          {claude.active && (
-            <div className="claude" role="status">
-              <span className="dot" aria-hidden />
-              {claude.trouble ? "Claude בשיחה, אבל התמלול שלך לא עובד כרגע" : "Claude בשיחה. הדברים מתומללים"}
-            </div>
-          )}
-          {claude.alert && (
-            <div className="fix" role="alert">
-              <p className="muted">{claude.alert.speaker}: ״{claude.alert.quote}״</p>
-              <p><strong>Claude:</strong> {claude.alert.correction}</p>
-              <button onClick={claude.dismiss}>הבנתי</button>
-            </div>
-          )}
+          <ClaudeNotices active={claude.active} trouble={claude.trouble ? "Claude בשיחה, אבל התמלול שלך לא עובד כרגע" : ""} alert={claude.alert} dismiss={claude.dismiss} />
           {note && <div className="note" role="status">{note}</div>}
         </section>
         {panel === "chat" && <Chat chat={chat} />}
@@ -221,12 +208,6 @@ function Tiles() {
   );
 }
 
-function useStickToEnd(count: number) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { ref.current?.scrollTo({ top: ref.current.scrollHeight }); }, [count]);
-  return ref;
-}
-
 function Chat({ chat }: { chat: ReturnType<typeof useChat> }) {
   const list = useStickToEnd(chat.chatMessages.length);
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -243,19 +224,6 @@ function Chat({ chat }: { chat: ReturnType<typeof useChat> }) {
         {chat.chatMessages.map((m, i) => <p key={m.id ?? i} dir="auto"><b>{m.from?.name || "אורח"}</b> {m.message}</p>)}
       </div>
       <form onSubmit={submit} className="row"><input name="text" aria-label="הודעה" autoComplete="off" maxLength={2000} /><button className="primary" disabled={chat.isSending}>שליחה</button></form>
-    </aside>
-  );
-}
-
-function TranscriptPanel({ entries, active }: { entries: Entry[]; active: boolean }) {
-  const list = useStickToEnd(entries.length);
-  return (
-    <aside className="panel" aria-label="תמלול">
-      <h2>תמלול</h2>
-      <div className="list" ref={list}>
-        {entries.length === 0 && <p className="muted">{active ? "התמלול יופיע כאן כשמישהו ידבר." : "Claude לא בשיחה."}</p>}
-        {entries.map((e) => <p key={e.id} dir="auto" className={e.correction ? "corrected" : ""}><b>{e.name}</b> {e.text}</p>)}
-      </div>
     </aside>
   );
 }

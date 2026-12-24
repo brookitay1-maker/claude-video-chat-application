@@ -19,7 +19,7 @@ const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { "cache-control": "no-store" } });
 const fail = (status: number, error: string) => json({ error }, status);
 
-const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+export const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const same = (a: string, b: string) => timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b)));
 const bearer = (req: Request) => req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
@@ -47,7 +47,7 @@ const isHost = (req: Request, m: Meeting, d: Deps) =>
   hasApiKey(req, d) || same(sha(req.headers.get("x-host-key") ?? ""), m.hostKeyHash);
 
 const publicMeeting = (m: Meeting) => ({
-  id: m.id, title: m.title, language: m.language, createdAt: m.createdAt, endedAt: m.endedAt ?? null, claude: m.claude, status: m.status,
+  id: m.id, mode: m.mode, title: m.title, language: m.language, createdAt: m.createdAt, endedAt: m.endedAt ?? null, claude: m.claude, status: m.status,
 });
 
 export async function createMeeting(req: Request, d: Deps): Promise<Response> {
@@ -246,4 +246,4 @@ export async function webhook(req: Request, d: Deps): Promise<Response> {
 
 export const internalSignature = (id: string, secret: string) =>
   createHmac("sha256", secret).update(`summarize:${id}`).digest("hex");
-export const validSignature = (id: string, secret: string, given: string) => same(internalSignature(id, secret), given);
+export const validSignature = (id: string, secret: string, given: string) => !!secret && same(internalSignature(id, secret), given);

@@ -33,7 +33,7 @@ export function MeetingPage({ id }: { id: string }) {
   }
 
   if (seat && info) {
-    return <Suspense fallback={<main className="page">מתחבר…</main>}><DirectCall id={id} title={info.title} {...seat} /></Suspense>;
+    return <Suspense fallback={<main className="page">מתחבר…</main>}><DirectCall id={id} title={info.title} claude={info.claude} {...seat} /></Suspense>;
   }
   if (joined) {
     return <Suspense fallback={<main className="page">מתחבר…</main>}><Call id={id} {...joined} /></Suspense>;
@@ -43,7 +43,8 @@ export function MeetingPage({ id }: { id: string }) {
       {info && <>
         <h1>{info.title}</h1>
         <p className="muted">
-          {info.mode === "direct" ? "שלחו את הקישור למי שתרצו לצרף. עד 6 אנשים בשיחה." : info.claude ? "Claude נמצא בשיחה: מה שתגידו יתומלל ויסוכם." : "המארח יכול לצרף את Claude, שמתמלל ומסכם. תופיע הודעה כשזה קורה."}
+          {info.mode === "direct" && "שלחו את הקישור למי שתרצו לצרף. עד 6 אנשים בשיחה. "}
+          {info.claude ? "Claude נמצא בשיחה: מה שתגידו יתומלל ויסוכם." : "המארח יכול לצרף את Claude, שמתמלל ומסכם. תופיע הודעה כשזה קורה."}
         </p>
         {(hostKey(id) || info.mode === "direct") && (
           <button onClick={() => copyInvite(id).then(setCopied)}>{copied ? "הקישור הועתק" : "העתקת קישור להזמנה"}</button>

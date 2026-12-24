@@ -1,7 +1,9 @@
 import type { LocalUserChoices } from "@livekit/components-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { api, copyInvite, type Seat } from "./api.ts";
+import { api, copyInvite, type Correction, hostKey, type Seat } from "./api.ts";
 import { type Local, Mesh, type Person } from "./mesh.ts";
+import { ClaudeNotices, type Entry, TranscriptPanel } from "./Panels.tsx";
+import { BrowserSpeech } from "./speech.ts";
 
 const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
 const VIDEO = { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 } };
@@ -31,7 +33,7 @@ function Tile({ stream, name, me, mic, cam, note, contain }: { stream: MediaStre
   );
 }
 
-export default function DirectCall({ id, title, seat, choices }: { id: string; title: string; seat: Seat; choices: LocalUserChoices }) {
+export default function DirectCall({ id, title, claude: withClaude, seat, choices }: { id: string; title: string; claude: boolean; seat: Seat; choices: LocalUserChoices }) {
   const [people, setPeople] = useState<Person[]>([]);
   const [local, setLocal] = useState<Local>({ audio: null, video: null, mic: false, cam: false });
   const [mine] = useState(() => new MediaStream());
@@ -39,7 +41,17 @@ export default function DirectCall({ id, title, seat, choices }: { id: string; t
   const [offline, setOffline] = useState(false);
   const [note, setNote] = useState("");
   const [chat, setChat] = useState<{ name: string; text: string }[]>([]);
-  const [open, setOpen] = useState(false);
+  const [panel, setPanel] = useState<"" | "chat" | "transcript">("");
+  const open = panel === "chat";
+  const [claude, setClaude] = useState(withClaude);
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [alert, setAlert] = useState<Correction>();
+  const [trouble, setTrouble] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const speech = useRef<BrowserSpeech>(undefined);
+  const isHost = !!hostKey(id);
+  const addEntry = (e: Entry) => setEntries((all) => (all.some((x) => x.id === e.id) ? all : [...all, e]));
+  const toggle = (p: "chat" | "transcript") => setPanel(panel === p ? "" : p);
   const [read, setRead] = useState(0);
   const [left, setLeft] = useState<"" | "left" | "lost">("");
   const mesh = useRef<Mesh>(undefined);
@@ -53,6 +65,7 @@ export default function DirectCall({ id, title, seat, choices }: { id: string; t
     if (next.video && !mine.getTracks().includes(next.video)) mine.addTrack(next.video);
     setLocal(next);
     mesh.current?.setLocal(next);
+    speech.current?.listen(next.mic ? next.audio : null);
   }
 
   useEffect(() => {
@@ -60,6 +73,20 @@ export default function DirectCall({ id, title, seat, choices }: { id: string; t
       people: setPeople, offline: setOffline,
       chat: (name, text) => setChat((c) => [...c, { name, text }]),
       lost: () => setLeft("lost"),
+      line: (name, l) => addEntry({ ...l, name }),
+      server(msg) {
+        if (typeof msg.claude === "boolean") setClaude(msg.claude);
+        if (msg.correction) {
+          const c = msg.correction as Correction;
+          addEntry({ id: `c-${c.id}`, name: "Claude", text: c.correction, correction: true });
+          setAlert(c);
+        }
+        if (msg.ended) {
+          speech.current?.stop();
+          setNote("המארח סיים את השיחה.");
+          setTimeout(() => location.assign(`/m/${id}/summary`), 2500);
+        }
+      },
     }));
     let gone = false;
     const tracks = [choices.audioEnabled && capture("audio", choices.audioDeviceId), choices.videoEnabled && capture("video", choices.videoDeviceId)];
@@ -83,6 +110,31 @@ export default function DirectCall({ id, title, seat, choices }: { id: string; t
       camera.current?.stop();
     };
   }, []);
+
+  useEffect(() => {
+    if (!claude) return;
+    api.result(id).then((r) => {
+      const fixes = r.corrections.map((c) => ({ t: c.t, id: `c-${c.id}`, name: "Claude", text: c.correction, correction: true }));
+      const old = [...r.transcript, ...fixes].sort((a, b) => a.t - b.t);
+      setEntries((cur) => [...old, ...cur.filter((n) => !old.some((o) => o.id === n.id))]);
+    }).catch(() => {});
+    const s = (speech.current = new BrowserSpeech({
+      meetingId: id, token: `${seat.pid}:${seat.secret}`, onTrouble: setTrouble,
+      onLine(l) { addEntry({ ...l, name: choices.username }); mesh.current?.line(l); },
+    }));
+    s.listen(now.current.mic ? now.current.audio : null);
+    return () => { s.stop(); speech.current = undefined; setTrouble(false); };
+  }, [claude]);
+  useEffect(() => {
+    if (!alert) return;
+    const t = setTimeout(() => setAlert(undefined), 15_000);
+    return () => clearTimeout(t);
+  }, [alert]);
+  async function hostAction(fn: () => Promise<unknown>) {
+    setBusy(true);
+    try { await fn(); } catch { setNote("הפעולה נכשלה. נסו שוב."); }
+    setBusy(false);
+  }
 
   useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); if (open) setRead(chat.length); }, [chat, open]);
   useEffect(() => {
@@ -127,6 +179,7 @@ export default function DirectCall({ id, title, seat, choices }: { id: string; t
     } catch { /* the person closed the picker */ }
   }
   function leave() {
+    speech.current?.stop();
     mesh.current?.bye();
     mesh.current?.stop();
     for (const t of [now.current.audio, now.current.video, camera.current]) t?.stop();
@@ -147,6 +200,7 @@ export default function DirectCall({ id, title, seat, choices }: { id: string; t
       <main className="page narrow stack">
         <h1>{left === "left" ? "יצאת מהשיחה" : "החיבור לשיחה נותק"}</h1>
         <button className="primary" onClick={() => location.reload()}>חזרה לשיחה</button>
+        {claude && <a href={`/m/${id}/summary`}>לדף הסיכום</a>}
         <a href="/">פתיחת שיחה חדשה עם קישור חדש</a>
       </main>
     );
@@ -156,7 +210,7 @@ export default function DirectCall({ id, title, seat, choices }: { id: string; t
     <div className="call" data-lk-theme="default">
       <header className="bar">
         <strong className="title">{title}</strong>
-        <span className="muted">{people.length + 1} בשיחה</span>
+        <span className="muted">{people.length + 1 + (claude ? 1 : 0)} בשיחה</span>
         {offline && <span className="error">מתחבר מחדש…</span>}
         <button onClick={async () => (await copyInvite(id)) && setNote("הקישור הועתק. שלחו אותו למי שתרצו לצרף.")}>העתקת קישור</button>
       </header>
@@ -169,9 +223,12 @@ export default function DirectCall({ id, title, seat, choices }: { id: string; t
                 note={p.state === "connecting" ? "מתחבר…" : p.state === "failed" ? "החיבור לא הצליח. נסו רשת אחרת, למשל נתונים סלולריים" : undefined} />
             ))}
           </div>
+          <ClaudeNotices active={claude} alert={alert} dismiss={() => setAlert(undefined)}
+            trouble={trouble ? "Claude בשיחה, אבל הדפדפן שלך לא מתמלל. כדאי להיכנס מ-Chrome במחשב" : ""} />
           {people.length === 0 && <div className="note" role="status">אתם לבד כאן. העתיקו את הקישור ושלחו אותו.</div>}
           {note && <div className="note" role="status">{note}</div>}
         </section>
+        {panel === "transcript" && <TranscriptPanel entries={entries} active={claude} />}
         {open && (
           <aside className="panel" aria-label="צ׳אט">
             <h2>צ׳אט</h2>
@@ -187,8 +244,21 @@ export default function DirectCall({ id, title, seat, choices }: { id: string; t
         <button className={local.mic ? "" : "off"} aria-pressed={local.mic} onClick={toggleMic}>{local.mic ? "השתקה" : "הפעלת מיקרופון"}</button>
         <button className={local.cam ? "" : "off"} aria-pressed={local.cam && !sharing} onClick={toggleCam}>{local.cam && !sharing ? "כיבוי מצלמה" : "הפעלת מצלמה"}</button>
         {"getDisplayMedia" in (navigator.mediaDevices ?? {}) && <button aria-pressed={sharing} onClick={toggleShare}>{sharing ? "עצירת שיתוף" : "שיתוף מסך"}</button>}
-        <button aria-pressed={open} onClick={() => setOpen(!open)}>צ׳אט{!open && unread > 0 && ` (${unread})`}</button>
-        <button className="danger" onClick={leave}>יציאה</button>
+        <button aria-pressed={open} onClick={() => toggle("chat")}>צ׳אט{!open && unread > 0 && ` (${unread})`}</button>
+        {claude && <button aria-pressed={panel === "transcript"} onClick={() => toggle("transcript")}>תמלול</button>}
+        {isHost && (
+          <button className="accent" disabled={busy} onClick={() => hostAction(async () => setClaude((await api.claude(id, !claude)).claude))}>
+            {claude ? "הוצאת Claude" : "צירוף Claude"}
+          </button>
+        )}
+        <button className={isHost ? "" : "danger"} onClick={leave}>יציאה</button>
+        {isHost && (
+          <button className="danger" disabled={busy} onClick={() => confirm("לסיים את השיחה לכולם?") && hostAction(async () => {
+            await api.end(id);
+            speech.current?.stop();
+            setTimeout(() => location.assign(`/m/${id}/summary`), 1500);
+          })}>סיום לכולם</button>
+        )}
       </footer>
     </div>
   );

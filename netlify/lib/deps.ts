@@ -1,7 +1,9 @@
 import { anthropicBrain } from "./claude.ts";
 import { type Deps, internalSignature } from "./core.ts";
+import { capped, directRooms } from "./direct.ts";
 import { livekitRooms } from "./livekit.ts";
 import { blobKv } from "./store.ts";
+import type { Meeting } from "./types.ts";
 
 /** Without these nobody can open or join a call, so say so instead of failing with a vague error. */
 export function notReady(): Response | null {
@@ -14,12 +16,14 @@ export function notReady(): Response | null {
 /** Until LiveKit is connected, calls run directly between browsers. */
 export const directMode = () => !process.env.LIVEKIT_URL;
 
-export function deps(): Deps {
+export function deps(direct = false): Deps {
   const e = process.env;
+  const kv = blobKv();
+  const limits = { checks: Number(e.DAILY_CHECKS ?? 15), summaries: Number(e.DAILY_SUMMARIES ?? 3) };
   return {
-    kv: blobKv(),
-    rooms: livekitRooms(),
-    brain: anthropicBrain(),
+    kv,
+    rooms: direct ? directRooms(kv, Date.now) : livekitRooms(),
+    brain: direct ? capped(anthropicBrain(), kv, Date.now, limits) : anthropicBrain(),
     async sttToken() {
       const r = await fetch(`${e.ELEVENLABS_BASE_URL ?? "https://api.elevenlabs.io"}/v1/single-use-token/realtime_scribe`, {
         method: "POST",
@@ -29,9 +33,10 @@ export function deps(): Deps {
       return ((await r.json()) as { token: string }).token;
     },
     async startSummary(id, origin) {
+      const m = (await kv.get<Meeting>(`meeting/${id}`))!.value;
       const r = await fetch(new URL("/api/internal/summarize", origin), {
         method: "POST",
-        headers: { "content-type": "application/json", "x-signature": internalSignature(id, e.LIVEKIT_API_SECRET!) },
+        headers: { "content-type": "application/json", "x-signature": internalSignature(id, m.hostKeyHash) },
         body: JSON.stringify({ id }),
       });
       if (!r.ok) throw new Error(`could not start summary: ${r.status}`);
@@ -41,7 +46,7 @@ export function deps(): Deps {
       apiKey: e.API_KEY,
       sttModel: e.STT_MODEL || "scribe_v2_realtime",
       sttUrl: e.STT_WS_URL,
-      checkEveryMs: (Number(e.CHECK_INTERVAL_SECONDS) || 20) * 1000,
+      checkEveryMs: (Number(e.CHECK_INTERVAL_SECONDS) || (direct ? 90 : 20)) * 1000,
     },
     now: Date.now,
   };

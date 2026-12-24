@@ -17,13 +17,15 @@ const mock = createServer(async (q, s) => {
   s.setHeader("content-type", "application/json");
   if (q.url.startsWith("/v1/single-use-token/realtime_scribe")) return s.end(JSON.stringify({ token: "stt" }));
   const b = JSON.parse(raw), content = b.messages[0].content;
-  if (!b.stream) {
+  let m;
+  if (content.includes("<new_lines>")) {
     calls.check.push(b);
     const id = calls.check.length === 1 && content.match(/\[([^\]]+)\] /)?.[1];
-    return s.end(JSON.stringify(reply({ corrections: id ? [{ lineId: id, quote: "מלחמת העצמאות הייתה ב-1950", correction: "מלחמת העצמאות התחילה ב-1947 והסתיימה ב-1949." }] : [] })));
+    m = reply({ corrections: id ? [{ lineId: id, quote: "מלחמת העצמאות הייתה ב-1950", correction: "מלחמת העצמאות התחילה ב-1947 והסתיימה ב-1949." }] : [] });
+  } else {
+    calls.summary.push(b);
+    m = reply({ overview: "דיברנו על לוח הזמנים והסכמנו על תאריך השקה.", topics: [{ title: "לוח זמנים", points: ["ההשקה תהיה בינואר"] }], decisions: ["משיקים ב-15 בינואר"], actionItems: [{ task: "לשלוח הזמנות", owner: "דנה", due: "יום ראשון" }], openQuestions: [] });
   }
-  calls.summary.push(b);
-  const m = reply({ overview: "דיברנו על לוח הזמנים והסכמנו על תאריך השקה.", topics: [{ title: "לוח זמנים", points: ["ההשקה תהיה בינואר"] }], decisions: ["משיקים ב-15 בינואר"], actionItems: [{ task: "לשלוח הזמנות", owner: "דנה", due: "יום ראשון" }], openQuestions: [] });
   s.setHeader("content-type", "text/event-stream");
   const ev = (type, d) => s.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`);
   ev("message_start", { message: { ...m, content: [], stop_reason: null } });

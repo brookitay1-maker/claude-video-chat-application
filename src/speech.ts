@@ -1,0 +1,78 @@
+import { Uploader } from "./uploader.ts";
+
+interface Recognition extends EventTarget {
+  lang: string; continuous: boolean; interimResults: boolean;
+  start(track?: MediaStreamTrack): void;
+  stop(): void;
+  onresult: ((e: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  onend: (() => void) | null;
+}
+const Engine = (globalThis as any).SpeechRecognition ?? (globalThis as any).webkitSpeechRecognition;
+
+/** Transcribes this person's microphone with the browser's own speech recognition, so no key is needed. */
+export class BrowserSpeech {
+  static supported = !!Engine;
+  private rec?: Recognition;
+  private track: MediaStreamTrack | null = null;
+  private wanted = false;
+  private stopped = false;
+  private failures = 0;
+  private uploader: Uploader;
+
+  constructor(private o: { meetingId: string; token: string; onLine(l: { id: string; text: string }): void; onTrouble(t: boolean): void }) {
+    this.uploader = new Uploader(o.meetingId, o.token);
+    if (!Engine) o.onTrouble(true);
+  }
+
+  /** Listens only while the microphone is on. */
+  listen(track: MediaStreamTrack | null) {
+    this.wanted = !!track && !!Engine && !this.stopped;
+    if (track !== this.track) { this.track = track; this.rec?.stop(); }
+    if (this.wanted && !this.rec) this.begin();
+    if (!this.wanted) this.rec?.stop();
+  }
+
+  private begin() {
+    const rec: Recognition = (this.rec = new Engine());
+    rec.lang = "he-IL";
+    rec.continuous = true;
+    rec.interimResults = false;
+    let at = Date.now();
+    rec.onresult = (e) => {
+      this.failures = 0;
+      this.o.onTrouble(false);
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const text = e.results[i].isFinal ? e.results[i][0].transcript.trim() : "";
+        if (!text) continue;
+        const line = { id: crypto.randomUUID(), text, at };
+        this.uploader.add(line);
+        this.o.onLine(line);
+      }
+      at = Date.now();
+    };
+    rec.onerror = (e) => {
+      if (e.error === "no-speech" || e.error === "aborted") return;
+      console.warn("speech recognition:", e.error);
+      if (++this.failures >= 2) this.o.onTrouble(true);
+      if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "language-not-supported") this.wanted = false;
+    };
+    // The browser ends the session every so often; keep going while the microphone is on.
+    rec.onend = () => {
+      this.rec = undefined;
+      if (this.wanted) setTimeout(() => this.wanted && !this.rec && this.begin(), Math.min(15_000, 300 * 2 ** this.failures));
+    };
+    try {
+      if (this.track) rec.start(this.track); else rec.start();
+    } catch {
+      try { rec.start(); } catch { this.rec = undefined; this.o.onTrouble(true); }
+    }
+  }
+
+  stop() {
+    this.stopped = true;
+    this.wanted = false;
+    this.rec?.stop(); // the last sentence still arrives, and is saved
+    this.uploader.stop();
+  }
+}

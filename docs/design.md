@@ -21,3 +21,5 @@
 
 ## Direct mode
 Without `LIVEKIT_URL`, calls are peer-to-peer (up to 6 people), so the site works with no accounts at all. Functions and Blobs only pass connection details between browsers; the later arrival always makes the offer. There is no relay server, so strict networks can block a connection. A meeting keeps the mode it was created in.
+
+Claude also works in direct mode without keys: each browser transcribes its own microphone with the Web Speech API, and the functions call Claude through Netlify's AI Gateway. Corrections and call state reach browsers through the same mailbox as connection details, under the sender name `claude`, which only the server can use. Anyone can open a call, so checks and summaries are capped per day for the whole site.
