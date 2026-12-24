@@ -24,4 +24,8 @@ Without `LIVEKIT_URL`, calls are peer-to-peer (up to 6 people), so the site work
 
 Claude also works in direct mode without keys: each browser transcribes its own microphone with the Web Speech API, and the functions call Claude through Netlify's AI Gateway. Corrections and call state reach browsers through the same mailbox as connection details, under the sender name `claude`, which only the server can use. Anyone can open a call, so checks and summaries are capped per day for the whole site.
 
-Claude appears as a member of the call, with its own tile. It speaks only to correct a mistake: the tile shows the correction and each browser reads it aloud if it has a voice for the language. Transcript lines that are only the echo of that voice are dropped.
+Claude appears as a member of the call, with its own tile. It speaks to correct a mistake or when called by name, by voice or in the chat: the tile shows the words and each browser reads it aloud if it has a voice for the language. Transcript lines that are only the echo of that voice are dropped.
+
+The browser only looks for Claude's name; the server asks Claude whether it was really addressed. A spoken reply within 20 seconds of an answer counts as a follow-up. Answers are stored as transcript lines of the speaker id "claude" and are never fact-checked.
+
+Every check and answer also gets a memory of the meeting: its title, the first 20 lines, and every line that names Claude. So people can tell Claude at the start what the call is about, and later contradictions are noticed however long the call gets.

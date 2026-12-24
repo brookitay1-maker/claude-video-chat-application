@@ -7,6 +7,7 @@ import { ConnectionState, DisconnectReason, type RoomOptions, RoomEvent, Track }
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, copyInvite, type Correction, hostKey, type Joined } from "./api.ts";
 import { ClaudeTile, type Entry, TranscriptPanel, useStickToEnd } from "./Panels.tsx";
+import { Asker } from "./ask.ts";
 import { hush, speak } from "./speak.ts";
 import { Transcriber } from "./transcriber.ts";
 
@@ -59,6 +60,8 @@ function useClaude(id: string, call: Joined) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [alert, setAlert] = useState<Correction>();
   const [trouble, setTrouble] = useState(false);
+  const [status, setStatus] = useState("");
+  const asker = useRef<Asker>(undefined);
   const add = useCallback((e: Entry) => setEntries((all) => (all.some((x) => x.id === e.id) ? all : [...all, e])), []);
 
   useEffect(() => {
@@ -83,6 +86,14 @@ function useClaude(id: string, call: Joined) {
     setAlert(c);
     speak(c.correction);
   });
+  // The asker gets the answer this way too, so everyone sees and hears it once.
+  useDataChannel("answer", (m) => {
+    if (m.from) return;
+    const a = JSON.parse(new TextDecoder().decode(m.payload)) as Correction;
+    add({ id: a.id, name: "קלוד", text: a.correction, correction: true });
+    setAlert(a);
+    speak(a.correction);
+  });
   useEffect(() => {
     if (!alert) return;
     const t = setTimeout(() => setAlert(undefined), 20_000);
@@ -93,11 +104,13 @@ function useClaude(id: string, call: Joined) {
   sendRef.current = send;
   useEffect(() => {
     if (!active) return;
+    asker.current = new Asker({ meetingId: id, token: call.token, onStatus: setStatus, onAnswer() {} });
     const tr = new Transcriber({
       meetingId: id, token: call.token, language: call.language, onTrouble: setTrouble,
       onLine(line) {
         add({ ...line, name: room.localParticipant.name || "אני" });
         void sendRef.current(new TextEncoder().encode(JSON.stringify(line)), { reliable: true }).catch(() => {});
+        void asker.current?.hear(line.text);
       },
     });
     const follow = () => {
@@ -111,12 +124,14 @@ function useClaude(id: string, call: Joined) {
       for (const e of events) room.off(e, follow);
       setTrouble(false);
       setAlert(undefined);
+      setStatus("");
+      asker.current = undefined;
       hush();
       void tr.stop();
     };
   }, [active, id, call, room, add]);
 
-  return { active, entries, alert, trouble };
+  return { active, entries, alert, trouble, status, ask: (text: string) => void asker.current?.hear(text, true) };
 }
 
 function Stage({ id, call, enteredMuted }: { id: string; call: Joined; enteredMuted: boolean }) {
@@ -160,10 +175,10 @@ function Stage({ id, call, enteredMuted }: { id: string; call: Joined; enteredMu
       <div className="middle">
         <section className={`stage ${claude.active ? "with-claude" : ""}`}>
           <Tiles />
-          {claude.active && <ClaudeTile alert={claude.alert} trouble={claude.trouble ? "התמלול שלך לא עובד כרגע" : ""} />}
+          {claude.active && <ClaudeTile alert={claude.alert} status={claude.status} trouble={claude.trouble ? "התמלול שלך לא עובד כרגע" : ""} />}
           {note && <div className="note" role="status">{note}</div>}
         </section>
-        {panel === "chat" && <Chat chat={chat} />}
+        {panel === "chat" && <Chat chat={chat} onSent={claude.ask} />}
         {panel === "transcript" && <TranscriptPanel entries={claude.entries} active={claude.active} />}
       </div>
 
@@ -212,13 +227,13 @@ function Tiles() {
   );
 }
 
-function Chat({ chat }: { chat: ReturnType<typeof useChat> }) {
+function Chat({ chat, onSent }: { chat: ReturnType<typeof useChat>; onSent(text: string): void }) {
   const list = useStickToEnd(chat.chatMessages.length);
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
     const text = String(new FormData(form).get("text")).trim();
-    if (text) void chat.send(text).then(() => form.reset());
+    if (text) void chat.send(text).then(() => { form.reset(); onSent(text); });
   }
   return (
     <aside className="panel" aria-label="צ׳אט">

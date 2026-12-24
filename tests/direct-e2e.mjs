@@ -11,7 +11,7 @@ if (!site) {
   mock = createServer(async (q, s) => {
     let raw = ""; for await (const c of q) raw += c;
     const content = JSON.parse(raw).messages[0].content;
-    const out = content.includes("<new_lines>")
+    const out = content.includes("<said by=") ? { addressed: true, answer: "הבירה של צרפת היא פריז." } : content.includes("<new_lines>")
       ? { corrections: (content.includes("1945") ? [] : [...content.matchAll(/\[([^\]]+)\] .*1965/g)]).slice(0, 1).map((m) => ({ lineId: m[1], quote: "1965", correction: "המלחמה הסתיימה ב-1945." })) }
       : { overview: "סיכום לדוגמה", topics: [], decisions: [], actionItems: [], openQuestions: [] };
     s.setHeader("content-type", "text/event-stream");
@@ -45,6 +45,7 @@ try {
       window.SpeechRecognition = window.webkitSpeechRecognition = class {
         start(track) {
           if (track && track.kind !== "audio") throw new Error("wrong track");
+          window.__say = (t) => this.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: t } }] });
           if (window.__spoke) return; window.__spoke = true;
           const say = (t, ms) => setTimeout(() => this.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: t } }] }), ms);
           say("מלחמת העולם השנייה הסתיימה בשנת 1965", 500);
@@ -127,6 +128,15 @@ try {
   assert.equal(await b.locator(".claude .tag").innerText(), "קלוד");
   assert.equal(await b.evaluate(() => window.__said?.length ?? 1), 1, "a correction is spoken once");
   if (shots) { await b.screenshot({ path: `${shots}/direct-claude.png` }); await c.screenshot({ path: `${shots}/claude-mobile.png` }); }
+  if (MOCK_SPEECH) {
+    const t0 = Date.now();
+    await c.evaluate(() => window.__say("קלוד מה הבירה של צרפת"));
+    await Promise.all([host, b, c].map((p) => p.locator(".claude.speaking", { hasText: "פריז" }).waitFor()));
+    console.log(`ok: Claude answers when called, on every screen (${((Date.now() - t0) / 1000).toFixed(1)} s):`, await b.locator(".claude .says").innerText());
+    for (const p of [host, b, c]) assert.equal(await p.evaluate(() => window.__said.filter((t) => t.includes("פריז")).length), 1, "an answer is spoken once");
+    assert.equal(await b.locator(".list p", { hasText: "פריז" }).count(), 1);
+    if (shots) await c.screenshot({ path: `${shots}/answer.png` });
+  }
   host.on("dialog", (d) => d.accept());
   await host.getByRole("button", { name: "סיום לכולם" }).click();
   await b.waitForURL("**/summary");

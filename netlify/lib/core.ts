@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import type { Brain } from "./claude.ts";
+import { type Brain, DailyLimit } from "./claude.ts";
+import { CLAUDE_NAME } from "./name.ts";
 import type { Rooms } from "./livekit.ts";
 import { type Kv, update } from "./store.ts";
 import type { CheckState, Correction, Line, Meeting, SpeakerLog, SpokenLine } from "./types.ts";
@@ -38,6 +39,9 @@ const K = {
   corrections: (id: string) => `corrections/${id}`,
   check: (id: string) => `check/${id}`,
 };
+
+/** Claude's answers are kept as lines of a speaker with this id; people's ids are random hex. */
+const CLAUDE = "claude";
 
 /** Lines spoken just before the end may arrive a little late. */
 const LATE_MS = 60_000;
@@ -78,6 +82,19 @@ async function transcript(id: string, kv: Kv): Promise<SpokenLine[]> {
   }));
   return logs.flat().sort((a, b) => a.t - b.t);
 }
+
+async function append(id: string, who: string, name: string, lines: Line[], kv: Kv) {
+  const key = K.log(id, who);
+  if (!(await kv.get(key)) && (await kv.set(key, { name, lines }, null))) return;
+  await update<SpeakerLog>(kv, key, (log) => {
+    const have = new Set(log.lines.map((l) => l.id));
+    const add = lines.filter((l) => !have.has(l.id));
+    return add.length ? { ...log, lines: [...log.lines, ...add] } : null;
+  });
+}
+
+/** What Claude keeps in mind however long the call gets: how it opened, and whatever people told Claude. */
+const remembered = (lines: SpokenLine[]) => lines.filter((l, i) => i < 20 || CLAUDE_NAME.test(l.text)).slice(0, 80);
 
 const corrections = async (id: string, kv: Kv) => (await kv.get<Correction[]>(K.corrections(id)))?.value ?? [];
 
@@ -165,24 +182,41 @@ export async function meetingRoute(req: Request, id: string, action: string, d: 
         return lid && t ? [{ id: lid, t: d.now() - age, text: t }] : [];
       });
       if (!lines.length) return fail(400, "no lines");
-      const key = K.log(id, who.identity);
-      const fresh = { name: who.name, lines };
-      if (!(await d.kv.get(key)) && (await d.kv.set(key, fresh, null))) return json({ saved: lines.length });
-      await update<SpeakerLog>(d.kv, key, (log) => {
-        const have = new Set(log.lines.map((l) => l.id));
-        const add = lines.filter((l) => !have.has(l.id));
-        return add.length ? { ...log, lines: [...log.lines, ...add] } : null;
-      });
+      await append(id, who.identity, who.name, lines, d.kv);
       return json({ saved: lines.length });
     }
+    case "ask": {
+      if (!m.claude || m.status !== "open") return fail(409, "claude is not in the meeting");
+      const b = await body(req);
+      const said = text(b.text, 1000);
+      if (!said) return fail(400, "text is required");
+      const before = await transcript(id, d.kv);
+      // Spoken words reach the transcript by themselves; typed ones are added here so Claude remembers them too.
+      if (b.typed === true) await append(id, who.identity, who.name, [{ id: randomBytes(8).toString("hex"), t: d.now(), text: said }], d.kv);
+      let reply: string | null;
+      try {
+        reply = await d.brain.answer({ title: m.title, background: remembered(before) }, before.slice(-60), who.name, said);
+      } catch (e) {
+        if (e instanceof DailyLimit) return json({ answer: null, limit: true });
+        console.error("answer failed", e);
+        return fail(502, "claude could not answer");
+      }
+      if (!reply) return json({ answer: null });
+      const line: Line = { id: randomBytes(8).toString("hex"), t: d.now(), text: reply };
+      await append(id, CLAUDE, "קלוד", [line], d.kv);
+      const answer: Correction = { id: line.id, t: line.t, speaker: who.name, quote: said, correction: reply };
+      await d.rooms.send(id, "answer", answer);
+      return json({ answer });
+    }
     case "check":
-      return m.claude && m.status === "open" ? check(id, d) : json({ checked: false });
+      return m.claude && m.status === "open" ? check(m, d) : json({ checked: false });
   }
   return fail(404, "not found");
 }
 
 /** At most one check runs at a time, whoever asks for it. */
-async function check(id: string, d: Deps): Promise<Response> {
+async function check(m: Meeting, d: Deps): Promise<Response> {
+  const id = m.id;
   const key = K.check(id);
   const start = d.now();
   const cur = await d.kv.get<CheckState>(key);
@@ -196,7 +230,7 @@ async function check(id: string, d: Deps): Promise<Response> {
   const all = await transcript(id, d.kv);
   const position: Record<string, number> = {};
   const isNew = all.map((l) => (position[l.identity] = (position[l.identity] ?? 0) + 1) > (seen[l.identity] ?? 0));
-  const fresh = all.filter((_, i) => isNew[i]);
+  const fresh = all.filter((l, i) => isNew[i] && l.identity !== CLAUDE);
   const release = (s: Record<string, number>) => d.kv.set(key, { nextAt: start + d.config.checkEveryMs, seen: s });
 
   if (!fresh.length) {
@@ -204,7 +238,7 @@ async function check(id: string, d: Deps): Promise<Response> {
     return json({ checked: true, corrections: 0 });
   }
   try {
-    const found = await d.brain.check(all.filter((_, i) => !isNew[i]).slice(-30), fresh, await corrections(id, d.kv));
+    const found = await d.brain.check({ title: m.title, background: remembered(all) }, all.filter((_, i) => !isNew[i]).slice(-30), fresh, await corrections(id, d.kv));
     if (found.length) {
       const stamped = found.map((c) => ({ ...c, t: d.now() }));
       await d.kv.set(K.corrections(id), [...(await corrections(id, d.kv)), ...stamped]);

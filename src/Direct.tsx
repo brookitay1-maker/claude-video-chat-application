@@ -1,6 +1,7 @@
 import type { LocalUserChoices } from "@livekit/components-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api, copyInvite, type Correction, hostKey, type Seat } from "./api.ts";
+import { Asker } from "./ask.ts";
 import { type Local, Mesh, type Person } from "./mesh.ts";
 import { ClaudeTile, type Entry, TranscriptPanel } from "./Panels.tsx";
 import { hush, speak } from "./speak.ts";
@@ -49,9 +50,19 @@ export default function DirectCall({ id, title, claude: withClaude, seat, choice
   const [alert, setAlert] = useState<Correction>();
   const [trouble, setTrouble] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const asker = useRef<Asker>(undefined);
+  const heardAnswers = useRef(new Set<string>());
   const speech = useRef<BrowserSpeech>(undefined);
   const isHost = !!hostKey(id);
   const addEntry = (e: Entry) => setEntries((all) => (all.some((x) => x.id === e.id) ? all : [...all, e]));
+  function showAnswer(a: Correction) {
+    if (heardAnswers.current.has(a.id)) return; // the asker gets it twice: directly and with everyone else
+    heardAnswers.current.add(a.id);
+    addEntry({ id: a.id, name: "קלוד", text: a.correction, correction: true });
+    setAlert(a);
+    speak(a.correction);
+  }
   const toggle = (p: "chat" | "transcript") => setPanel(panel === p ? "" : p);
   const [read, setRead] = useState(0);
   const [left, setLeft] = useState<"" | "left" | "lost">("");
@@ -83,6 +94,7 @@ export default function DirectCall({ id, title, claude: withClaude, seat, choice
           setAlert(c);
           speak(c.correction);
         }
+        if (msg.answer) showAnswer(msg.answer);
         if (msg.ended) {
           speech.current?.stop();
           setNote("המארח סיים את השיחה.");
@@ -120,12 +132,14 @@ export default function DirectCall({ id, title, claude: withClaude, seat, choice
       const old = [...r.transcript, ...fixes].sort((a, b) => a.t - b.t);
       setEntries((cur) => [...old, ...cur.filter((n) => !old.some((o) => o.id === n.id))]);
     }).catch(() => {});
+    const token = `${seat.pid}:${seat.secret}`;
+    asker.current = new Asker({ meetingId: id, token, onStatus: setStatus, onAnswer(a) { showAnswer(a); mesh.current?.poke(); } });
     const s = (speech.current = new BrowserSpeech({
-      meetingId: id, token: `${seat.pid}:${seat.secret}`, onTrouble: setTrouble,
-      onLine(l) { addEntry({ ...l, name: choices.username }); mesh.current?.line(l); },
+      meetingId: id, token, onTrouble: setTrouble,
+      onLine(l) { addEntry({ ...l, name: choices.username }); mesh.current?.line(l); void asker.current?.hear(l.text); },
     }));
     s.listen(now.current.mic ? now.current.audio : null);
-    return () => { s.stop(); hush(); setAlert(undefined); speech.current = undefined; setTrouble(false); };
+    return () => { s.stop(); hush(); setAlert(undefined); setStatus(""); speech.current = asker.current = undefined; setTrouble(false); };
   }, [claude]);
   useEffect(() => {
     if (!alert) return;
@@ -193,6 +207,7 @@ export default function DirectCall({ id, title, claude: withClaude, seat, choice
     const text = String(new FormData(e.currentTarget).get("text")).trim();
     if (!text) return;
     mesh.current?.say(text);
+    void asker.current?.hear(text, true);
     setChat((c) => [...c, { name: choices.username, text }]);
     e.currentTarget.reset();
   }
@@ -224,7 +239,7 @@ export default function DirectCall({ id, title, claude: withClaude, seat, choice
               <Tile key={p.pid} stream={p.stream} name={p.name} mic={p.mic} cam={p.cam} contain
                 note={p.state === "connecting" ? "מתחבר…" : p.state === "failed" ? "החיבור לא הצליח. נסו רשת אחרת, למשל נתונים סלולריים" : undefined} />
             ))}
-            {claude && <ClaudeTile alert={alert} trouble={trouble ? "הדפדפן שלך לא מתמלל. כדאי להיכנס מ-Chrome במחשב" : ""} />}
+            {claude && <ClaudeTile alert={alert} status={status} trouble={trouble ? "הדפדפן שלך לא מתמלל. כדאי להיכנס מ-Chrome במחשב" : ""} />}
           </div>
           {people.length === 0 && <div className="note" role="status">אתם לבד כאן. העתיקו את הקישור ושלחו אותו.</div>}
           {note && <div className="note" role="status">{note}</div>}

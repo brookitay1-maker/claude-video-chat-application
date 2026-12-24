@@ -1,0 +1,34 @@
+import { CLAUDE_NAME } from "../netlify/lib/name.ts";
+import { api, type Correction } from "./api.ts";
+
+const FOLLOW_UP_MS = 20_000;
+
+/** Passes on what this person says to Claude: sentences with its name, and a reply right after an answer. */
+export class Asker {
+  private followUntil = 0;
+  private busy = false;
+
+  constructor(private o: { meetingId: string; token: string; onStatus(s: string): void; onAnswer(a: Correction): void }) {}
+
+  /** Typed messages always need the name, since the chat is mostly for the other people. */
+  async hear(text: string, typed = false) {
+    if (this.busy || !(CLAUDE_NAME.test(text) || (!typed && Date.now() < this.followUntil))) return;
+    this.busy = true;
+    this.followUntil = 0;
+    this.o.onStatus("חושב…");
+    let status = "";
+    try {
+      const r = await api.ask(this.o.meetingId, this.o.token, text, typed);
+      if (r.answer) {
+        this.o.onAnswer(r.answer);
+        this.followUntil = Date.now() + FOLLOW_UP_MS;
+      } else if (r.limit) status = "הגעתי למכסת התשובות להיום";
+    } catch (e) {
+      console.warn(e);
+      status = "לא הצלחתי לענות. נסו שוב";
+    }
+    this.busy = false;
+    this.o.onStatus(status);
+    if (status) setTimeout(() => !this.busy && this.o.onStatus(""), 6000);
+  }
+}
