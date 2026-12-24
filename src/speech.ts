@@ -1,3 +1,4 @@
+import { isEcho } from "./ask.ts";
 import { Uploader } from "./uploader.ts";
 
 interface Recognition extends EventTarget {
@@ -43,8 +44,8 @@ export class BrowserSpeech {
       this.failures = 0;
       this.o.onTrouble(false);
       for (let i = e.resultIndex; i < e.results.length; i++) {
-        const text = e.results[i].isFinal ? e.results[i][0].transcript.trim() : "";
-        if (!text) continue;
+        const text = e.results[i].isFinal ? e.results[i][0].transcript.replace(/[\u200e\u200f]/g, "").trim() : "";
+        if (!text || isEcho(text)) continue;
         const line = { id: crypto.randomUUID(), text, at };
         this.uploader.add(line);
         this.o.onLine(line);

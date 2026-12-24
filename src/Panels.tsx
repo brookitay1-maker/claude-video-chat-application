@@ -22,13 +22,13 @@ export function TranscriptPanel({ entries, active }: { entries: Entry[]; active:
   );
 }
 
-export function ClaudeNotices({ active, trouble, alert, dismiss }: { active: boolean; trouble: string; alert?: Correction; dismiss(): void }) {
+export function ClaudeNotices({ active, trouble, status, alert, dismiss }: { active: boolean; trouble: string; status: string; alert?: Correction; dismiss(): void }) {
   return (
     <>
       {active && (
         <div className="claude" role="status">
           <span className="dot" aria-hidden />
-          {trouble || "Claude בשיחה. הדברים מתומללים"}
+          {status || trouble || "Claude בשיחה. הדברים מתומללים. אמרו ״קלוד״ ושאלו"}
         </div>
       )}
       {alert && (
