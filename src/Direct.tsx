@@ -4,6 +4,7 @@ import { api, copyInvite, type Correction, hostKey, type Seat } from "./api.ts";
 import { Asker } from "./ask.ts";
 import { type Local, Mesh, type Person } from "./mesh.ts";
 import { ClaudeTile, type Entry, TranscriptPanel } from "./Panels.tsx";
+import { PHRASES } from "../netlify/lib/say.ts";
 import { hush, speak } from "./speak.ts";
 import { Speech } from "./speech.ts";
 
@@ -57,12 +58,13 @@ export default function DirectCall({ id, title, claude: withClaude, seat, choice
   const speech = useRef<Speech>(undefined);
   const isHost = !!hostKey(id);
   const addEntry = (e: Entry) => setEntries((all) => (all.some((x) => x.id === e.id) ? all : [...all, e]));
+  const say = (text: string, line: string) => speak(text, () => api.say(id, `${seat.pid}:${seat.secret}`, line));
   function showAnswer(a: Correction) {
     if (heardAnswers.current.has(a.id)) return; // the asker gets it twice: directly and with everyone else
     heardAnswers.current.add(a.id);
     addEntry({ id: a.id, name: "קלוד", text: a.correction, correction: true });
     setAlert(a);
-    speak(a.correction);
+    say(a.correction, a.id);
   }
   const toggle = (p: "chat" | "transcript") => setPanel(panel === p ? "" : p);
   const [read, setRead] = useState(0);
@@ -93,7 +95,7 @@ export default function DirectCall({ id, title, claude: withClaude, seat, choice
           const c = msg.correction as Correction;
           addEntry({ id: `c-${c.id}`, name: "קלוד", text: c.correction, correction: true });
           setAlert(c);
-          speak(c.correction);
+          say(c.correction, c.id);
         }
         if (msg.answer) showAnswer(msg.answer);
         if (msg.ended) {
@@ -134,7 +136,8 @@ export default function DirectCall({ id, title, claude: withClaude, seat, choice
       setEntries((cur) => [...old, ...cur.filter((n) => !old.some((o) => o.id === n.id))]);
     }).catch(() => {});
     const token = `${seat.pid}:${seat.secret}`;
-    asker.current = new Asker({ meetingId: id, token, onStatus: setStatus, onAnswer(a) { showAnswer(a); mesh.current?.poke(); } });
+    asker.current = new Asker({ meetingId: id, token, onStatus: setStatus, onAnswer(a) { showAnswer(a); mesh.current?.poke(); }, onChecking: () => say(PHRASES.checking, "checking") });
+    say(PHRASES.hello, "hello");
     const s = (speech.current = new Speech({
       meetingId: id, token, onTrouble: setTrouble, onHearing: setHearing,
       onLine(l) { addEntry({ ...l, name: choices.username }); mesh.current?.line(l); void asker.current?.hear(l.text); },

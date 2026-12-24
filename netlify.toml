@@ -4,9 +4,17 @@
 
 [build.environment]
   NODE_VERSION = "22"
+  # Without this, installing onnxruntime-node adds hundreds of MB of graphics card files.
+  ONNXRUNTIME_NODE_INSTALL = "skip"
+  ONNXRUNTIME_NODE_INSTALL_CUDA = "skip"
 
 [functions]
   node_bundler = "esbuild"
+
+# Claude's voice needs only the Linux build of the runtime.
+[functions.say]
+  external_node_modules = ["onnxruntime-node"]
+  included_files = ["!node_modules/onnxruntime-node/bin/napi-v6/{darwin,win32}/**", "!node_modules/onnxruntime-node/bin/napi-v6/linux/arm64/**", "!node_modules/onnxruntime-node/bin/**/libonnxruntime_providers_*"]
 
 [[redirects]]
   from = "/*"

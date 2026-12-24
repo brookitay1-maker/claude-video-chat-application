@@ -62,6 +62,12 @@ export const api = {
     post(`/${id}/transcript`, { lines }, inCall(token), true),
   hear: (id: string, token: string, audio: string) => post<{ text: string; limit?: boolean }>(`/${id}/hear`, { audio }, inCall(token)),
   ask: (id: string, token: string, text: string, typed: boolean) => post<{ answer: Correction | null; limit?: boolean }>(`/${id}/ask`, { text, typed }, inCall(token)),
+  /** The sound of a line Claude said, or of one of its fixed phrases. */
+  async say(id: string, token: string, line: string): Promise<ArrayBuffer> {
+    const r = await fetch(`/api/say/${id}`, { method: "POST", body: JSON.stringify({ line }), headers: { "content-type": "application/json", ...inCall(token) } });
+    if (!r.ok) throw new ApiError(r.status, r.statusText);
+    return r.arrayBuffer();
+  },
   check: (id: string, token: string) => post<{ checked: boolean; retryInMs?: number }>(`/${id}/check`, {}, inCall(token)),
 };
 

@@ -9,6 +9,7 @@ import { createServer as createVite } from "vite";
 if (existsSync(".env")) process.loadEnvFile(".env");
 const API = Number(process.env.API_PORT ?? 8899);
 const WEB = Number(process.env.PORT ?? 5173);
+process.env.VOICE_DIR ??= "voice"; // from `node scripts/voice.mjs`
 process.env.API_ORIGIN = `http://localhost:${API}`;
 
 const blobs = new BlobsServer({ directory: ".dev-blobs", token: "dev" });
@@ -16,9 +17,9 @@ const { port } = await blobs.start();
 setEnvironmentContext({ edgeURL: `http://localhost:${port}`, uncachedEdgeURL: `http://localhost:${port}`, siteID: "dev", token: "dev" });
 
 const load = (name) => import(`../netlify/functions/${name}.ts`);
-const [create, meeting, summarize, hook] = await Promise.all(["create", "meeting", "summarize", "livekit-webhook"].map(load));
+const [create, meeting, summarize, hook, say] = await Promise.all(["create", "meeting", "summarize", "livekit-webhook", "say"].map(load));
 const route = (p) =>
-  p === "/api/meetings" ? create : p === "/api/internal/summarize" ? summarize : p === "/api/livekit-webhook" ? hook
+  p === "/api/meetings" ? create : p === "/api/internal/summarize" ? summarize : p === "/api/livekit-webhook" ? hook : p.startsWith("/api/say/") ? say
     : /^\/api\/meetings\/[^/]+(\/[^/]+)?$/.test(p) ? meeting : null;
 
 createServer(async (q, s) => {

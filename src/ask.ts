@@ -8,7 +8,7 @@ export class Asker {
   private followUntil = 0;
   private busy = false;
 
-  constructor(private o: { meetingId: string; token: string; onStatus(s: string): void; onAnswer(a: Correction): void }) {}
+  constructor(private o: { meetingId: string; token: string; onStatus(s: string): void; onAnswer(a: Correction): void; onChecking?(): void }) {}
 
   /** Typed messages always need the name, since the chat is mostly for the other people. */
   async hear(text: string, typed = false) {
@@ -17,6 +17,7 @@ export class Asker {
     this.followUntil = 0;
     this.o.onStatus("חושב…");
     let status = "";
+    if (CLAUDE_NAME.test(text)) this.o.onChecking?.();
     try {
       const r = await api.ask(this.o.meetingId, this.o.token, text, typed);
       if (r.answer) {

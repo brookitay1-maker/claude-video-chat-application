@@ -3,3 +3,4 @@ dist
 .netlify
 .env
 .dev-blobs
+voice

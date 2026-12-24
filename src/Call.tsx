@@ -8,6 +8,7 @@ import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } fro
 import { api, copyInvite, type Correction, hostKey, type Joined } from "./api.ts";
 import { ClaudeTile, type Entry, TranscriptPanel, useStickToEnd } from "./Panels.tsx";
 import { Asker } from "./ask.ts";
+import { PHRASES } from "../netlify/lib/say.ts";
 import { hush, speak } from "./speak.ts";
 import { Transcriber } from "./transcriber.ts";
 
@@ -84,7 +85,7 @@ function useClaude(id: string, call: Joined) {
     const c = JSON.parse(new TextDecoder().decode(m.payload)) as Correction;
     add({ id: `c-${c.id}`, name: "קלוד", text: c.correction, correction: true });
     setAlert(c);
-    speak(c.correction);
+    speak(c.correction, () => api.say(id, call.token, c.id));
   });
   // The asker gets the answer this way too, so everyone sees and hears it once.
   useDataChannel("answer", (m) => {
@@ -92,7 +93,7 @@ function useClaude(id: string, call: Joined) {
     const a = JSON.parse(new TextDecoder().decode(m.payload)) as Correction;
     add({ id: a.id, name: "קלוד", text: a.correction, correction: true });
     setAlert(a);
-    speak(a.correction);
+    speak(a.correction, () => api.say(id, call.token, a.id));
   });
   useEffect(() => {
     if (!alert) return;
@@ -104,7 +105,8 @@ function useClaude(id: string, call: Joined) {
   sendRef.current = send;
   useEffect(() => {
     if (!active) return;
-    asker.current = new Asker({ meetingId: id, token: call.token, onStatus: setStatus, onAnswer() {} });
+    asker.current = new Asker({ meetingId: id, token: call.token, onStatus: setStatus, onAnswer() {}, onChecking: () => speak(PHRASES.checking, () => api.say(id, call.token, "checking")) });
+    speak(PHRASES.hello, () => api.say(id, call.token, "hello"));
     const tr = new Transcriber({
       meetingId: id, token: call.token, language: call.language, onTrouble: setTrouble,
       onLine(line) {

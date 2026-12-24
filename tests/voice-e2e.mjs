@@ -45,9 +45,18 @@ try {
   })).newPage();
   p.setDefaultTimeout(25_000);
   // Like the real phone: recognition exists, but never hears anything.
-  await p.addInitScript(() => { window.SpeechRecognition = window.webkitSpeechRecognition = class { start() {} stop() {} }; });
+  await p.addInitScript(() => { window.SpeechRecognition = window.webkitSpeechRecognition = class { start() {} stop() {} };
+    // What the phone would play: how long each sound is and how loud it gets.
+    window.played = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...a) {
+      window.played.push({ seconds: this.buffer.duration, peak: this.buffer.getChannelData(0).reduce((m, x) => Math.max(m, Math.abs(x)), 0), state: this.context.state });
+      return start.apply(this, a);
+    };
+  });
   let ended = 0;
-  p.on("response", async (r) => { if (r.url().endsWith("/hear")) { ended ||= Date.now(); console.log("heard:", r.status(), await r.text().catch(() => "")); } });
+  p.on("response", async (r) => { if (r.url().includes("/api/say/")) console.log("voice:", r.status(), r.request().postData());
+    if (r.url().endsWith("/hear")) { ended ||= Date.now(); console.log("heard:", r.status(), await r.text().catch(() => "")); } });
   await p.goto(base);
   await p.getByRole("button", { name: "פתיחת שיחה" }).click();
   await p.waitForURL("**/m/*");
@@ -57,6 +66,11 @@ try {
   await p.locator(".claude.speaking", { hasText: "פריז" }).waitFor({ timeout: 45_000 });
   console.log(`ok: a phone user asked aloud and Claude answered ${((Date.now() - ended) / 1000).toFixed(1)} s after the words arrived:`, await p.locator(".claude .says").innerText());
   if (!site) for (const s of sounds) assert.ok(s.head === "RIFF" && s.seconds > 0.5 && s.seconds < 8 && s.level > 0.005, JSON.stringify(s));
+  // Hello, "I'm checking", and the answer itself.
+  await p.waitForFunction(() => window.played.length >= 3, null, { timeout: 25_000 });
+  const played = await p.evaluate(() => window.played);
+  console.log("spoken aloud:", JSON.stringify(played));
+  for (const s of played) assert.ok(s.seconds > 0.4 && s.peak > 0.3 && s.state === "running", JSON.stringify(s));
   p.on("dialog", (d) => d.accept());
 } finally {
   await browser.close();
