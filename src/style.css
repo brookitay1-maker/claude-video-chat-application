@@ -94,6 +94,7 @@ details p { padding-block:.25rem; }
 .with-claude > .claude { margin:.5rem 0; margin-inline-end:.5rem; }
 @media (max-width:760px) {
   .with-claude { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) 11.5rem; }
-  .with-claude > .claude { margin:0 .5rem .5rem; }
+  .with-claude > .claude { margin:0 .5rem .5rem; flex-direction:row; }
+  .with-claude > .claude .logo { flex:0 0 3.5rem; }
 }
 .stage:has(> .tiles) { display:block; }
