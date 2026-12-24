@@ -1,5 +1,6 @@
+import { isStop } from "../netlify/lib/name.ts";
 import { RecordedSpeech, type SpeechOptions } from "./recorder.ts";
-import { isEcho } from "./speak.ts";
+import { heard, obey } from "./speak.ts";
 import { Uploader } from "./uploader.ts";
 
 interface Recognition extends EventTarget {
@@ -38,14 +39,15 @@ export class BrowserSpeech {
     const rec: Recognition = (this.rec = new Engine());
     rec.lang = "he-IL";
     rec.continuous = true;
-    rec.interimResults = false;
+    rec.interimResults = true; // so that "stop" works before the sentence is over;
     let at = Date.now();
     rec.onresult = (e) => {
       this.failures = 0;
       this.o.onTrouble(false);
       for (let i = e.resultIndex; i < e.results.length; i++) {
-        const text = e.results[i].isFinal ? e.results[i][0].transcript.replace(/[\u200e\u200f]/g, "").trim() : "";
-        if (!text || isEcho(text)) continue;
+        const text = e.results[i][0].transcript.replace(/[\u200e\u200f]/g, "").trim();
+        if (!e.results[i].isFinal) { if (isStop(text)) obey(text); continue; }
+        if (!heard(text)) continue;
         const line = { id: crypto.randomUUID(), text, at };
         this.uploader.add(line);
         this.o.onLine(line);

@@ -66,9 +66,10 @@ try {
   await p.locator(".claude.speaking", { hasText: "פריז" }).waitFor({ timeout: 45_000 });
   console.log(`ok: a phone user asked aloud and Claude answered ${((Date.now() - ended) / 1000).toFixed(1)} s after the words arrived:`, await p.locator(".claude .says").innerText());
   if (!site) for (const s of sounds) assert.ok(s.head === "RIFF" && s.seconds > 0.5 && s.seconds < 8 && s.level > 0.005, JSON.stringify(s));
-  // Hello, "I'm checking", and the answer itself.
-  await p.waitForFunction(() => window.played.length >= 3, null, { timeout: 25_000 });
+  // "I'm checking", and the answer itself. Nothing before Claude was called.
+  await p.waitForFunction(() => window.played.length >= 2, null, { timeout: 25_000 });
   const played = await p.evaluate(() => window.played);
+  assert.equal(played.length, 2);
   console.log("spoken aloud:", JSON.stringify(played));
   for (const s of played) assert.ok(s.seconds > 0.4 && s.peak > 0.3 && s.state === "running", JSON.stringify(s));
   p.on("dialog", (d) => d.accept());

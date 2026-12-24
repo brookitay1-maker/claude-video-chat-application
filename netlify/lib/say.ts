@@ -3,7 +3,6 @@ import type { Correction, Meeting, SpeakerLog } from "./types.ts";
 
 /** Short things Claude says without thinking. They leave out its name, so that hearing them back never wakes it. */
 export const PHRASES: Record<string, string> = {
-  hello: "היי, אני כאן ומקשיב. מה תרצו לדעת?",
   checking: "טוב, אני בודק.",
 };
 

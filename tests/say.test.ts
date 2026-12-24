@@ -14,7 +14,7 @@ const made: string[] = [];
 const call = (line: unknown, token = "ok") => sayRoute(new Request("http://x/api/say/m", { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ line }) }), "m", { kv, rooms }, async (t) => { made.push(t); return Buffer.from(`sound:${t}`); });
 
 it("voices answers, corrections and fixed phrases, each only once", async () => {
-  for (const line of ["a1", "a1", "c1", "hello", "hello"]) expect((await call(line)).status).toBe(200);
+  for (const line of ["a1", "a1", "c1", "checking", "checking"]) expect((await call(line)).status).toBe(200);
   expect(await (await call("a1")).text()).toBe("sound:פריז.");
   expect(made).toHaveLength(3);
 });

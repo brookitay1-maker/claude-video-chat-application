@@ -5,7 +5,7 @@ import { Asker } from "./ask.ts";
 import { type Local, Mesh, type Person } from "./mesh.ts";
 import { ClaudeTile, type Entry, TranscriptPanel } from "./Panels.tsx";
 import { PHRASES } from "../netlify/lib/say.ts";
-import { hush, speak } from "./speak.ts";
+import { hush, obey, speak } from "./speak.ts";
 import { Speech } from "./speech.ts";
 
 const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
@@ -86,16 +86,15 @@ export default function DirectCall({ id, title, claude: withClaude, seat, choice
   useEffect(() => {
     const m = (mesh.current = new Mesh(id, seat, now.current, {
       people: setPeople, offline: setOffline,
-      chat: (name, text) => setChat((c) => [...c, { name, text }]),
+      chat: (name, text) => { obey(text); setChat((c) => [...c, { name, text }]); },
       lost: () => setLeft("lost"),
-      line: (name, l) => addEntry({ ...l, name }),
+      line: (name, l) => { obey(l.text); addEntry({ ...l, name }); },
       server(msg) {
         if (typeof msg.claude === "boolean") setClaude(msg.claude);
         if (msg.correction) {
           const c = msg.correction as Correction;
           addEntry({ id: `c-${c.id}`, name: "קלוד", text: c.correction, correction: true });
           setAlert(c);
-          say(c.correction, c.id);
         }
         if (msg.answer) showAnswer(msg.answer);
         if (msg.ended) {
@@ -137,7 +136,6 @@ export default function DirectCall({ id, title, claude: withClaude, seat, choice
     }).catch(() => {});
     const token = `${seat.pid}:${seat.secret}`;
     asker.current = new Asker({ meetingId: id, token, onStatus: setStatus, onAnswer(a) { showAnswer(a); mesh.current?.poke(); }, onChecking: () => say(PHRASES.checking, "checking") });
-    say(PHRASES.hello, "hello");
     const s = (speech.current = new Speech({
       meetingId: id, token, onTrouble: setTrouble, onHearing: setHearing,
       onLine(l) { addEntry({ ...l, name: choices.username }); mesh.current?.line(l); void asker.current?.hear(l.text); },
@@ -211,6 +209,7 @@ export default function DirectCall({ id, title, claude: withClaude, seat, choice
     const text = String(new FormData(e.currentTarget).get("text")).trim();
     if (!text) return;
     mesh.current?.say(text);
+    obey(text);
     void asker.current?.hear(text, true);
     setChat((c) => [...c, { name: choices.username, text }]);
     e.currentTarget.reset();
@@ -243,7 +242,7 @@ export default function DirectCall({ id, title, claude: withClaude, seat, choice
               <Tile key={p.pid} stream={p.stream} name={p.name} mic={p.mic} cam={p.cam} contain
                 note={p.state === "connecting" ? "מתחבר…" : p.state === "failed" ? "החיבור לא הצליח. נסו רשת אחרת, למשל נתונים סלולריים" : undefined} />
             ))}
-            {claude && <ClaudeTile alert={alert} status={status || (hearing && !alert ? "שומע אתכם…" : "")} trouble={trouble} />}
+            {claude && <ClaudeTile alert={alert} status={status || (hearing && !alert ? "שומע אתכם…" : "")} trouble={trouble} onQuiet={hush} />}
           </div>
           {people.length === 0 && <div className="note" role="status">אתם לבד כאן. העתיקו את הקישור ושלחו אותו.</div>}
           {note && <div className="note" role="status">{note}</div>}

@@ -1,6 +1,6 @@
 import type { RealtimeConnection } from "@elevenlabs/client";
 import { api } from "./api.ts";
-import { isEcho } from "./speak.ts";
+import { heard } from "./speak.ts";
 import { Uploader } from "./uploader.ts";
 
 const RATE = 16_000;
@@ -170,7 +170,7 @@ export class Transcriber {
     const text = raw.trim();
     const at = this.speechAt || Date.now();
     this.speechAt = 0;
-    if (!text || isEcho(text)) return;
+    if (!heard(text)) return;
     const line = { id: crypto.randomUUID(), text, at };
     this.uploader.add(line);
     this.o.onLine(line);

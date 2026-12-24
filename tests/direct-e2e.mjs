@@ -42,8 +42,8 @@ try {
       window.__said = []; // the lines whose sound was fetched and played
       const get = window.fetch, start = AudioBufferSourceNode.prototype.start;
       window.fetch = (u, o) => { if (String(u).startsWith("/api/say/")) window.__said.push(JSON.parse(o.body).line); return get(u, o); };
-      window.__played = 0;
-      AudioBufferSourceNode.prototype.start = function (...a) { window.__played++; return start.apply(this, a); };
+      window.__played = window.__live = 0;
+      AudioBufferSourceNode.prototype.start = function (...a) { window.__played++; window.__live++; this.addEventListener("ended", () => window.__live--); return start.apply(this, a); };
       window.SpeechRecognition = window.webkitSpeechRecognition = class {
         start(track) {
           if (track && track.kind !== "audio") throw new Error("wrong track");
@@ -128,17 +128,31 @@ try {
   await b.locator(".claude.speaking").waitFor({ timeout: 45_000 });
   console.log("ok: Claude corrects:", await b.locator(".claude .says").innerText());
   assert.equal(await b.locator(".claude .tag").innerText(), "קלוד");
-  assert.equal(await b.evaluate(() => window.__said?.filter((l) => l !== "hello" && l !== "checking").length ?? 1), 1, "a correction is spoken once");
+  assert.equal(await b.evaluate(() => window.__said?.length ?? 0), 0, "Claude does not speak unless called");
   if (shots) { await b.screenshot({ path: `${shots}/direct-claude.png` }); await c.screenshot({ path: `${shots}/claude-mobile.png` }); }
   if (MOCK_SPEECH) {
     const t0 = Date.now();
     await c.evaluate(() => window.__say("קלוד מה הבירה של צרפת"));
     await Promise.all([host, b, c].map((p) => p.locator(".claude.speaking", { hasText: "פריז" }).waitFor()));
     console.log(`ok: Claude answers when called, on every screen (${((Date.now() - t0) / 1000).toFixed(1)} s):`, await b.locator(".claude .says").innerText());
-    for (const p of [host, b, c]) assert.equal(await p.evaluate(() => window.__said.filter((l) => l !== "hello" && l !== "checking").length), 2, "the correction and the answer are spoken once each");
+    for (const p of [host, b, c]) assert.equal(await p.evaluate(() => window.__said.filter((l) => l !== "checking").length), 1, "an answer is spoken once");
     for (const p of [host, b, c]) await p.waitForFunction(() => window.__played === window.__said.length); // everyone hears all of it
     assert.equal(await b.locator(".list p", { hasText: "פריז" }).count(), 1);
     if (shots) await c.screenshot({ path: `${shots}/answer.png` });
+    const all = (f, arg) => Promise.all([host, b, c].map((p) => p.waitForFunction(f, arg)));
+    await all(() => window.__live === 0);
+    const before = await b.evaluate(() => window.__played);
+    await c.evaluate(() => window.__say("זה משפט רגיל אחרי התשובה"));
+    await b.waitForTimeout(1500);
+    assert.equal(await b.evaluate(() => window.__played), before, "an ordinary sentence gets no answer");
+    await c.evaluate(() => window.__say("קלוד מה הבירה של צרפת"));
+    await all((n) => window.__live === 1 && window.__said.filter((l) => l !== "checking").length === 2 && window.__played === window.__said.length);
+    const t1 = Date.now();
+    await c.evaluate(() => window.__say("לא"));
+    await c.waitForFunction(() => window.__live === 0, null, { polling: 20 });
+    const own = Date.now() - t1;
+    await all(() => window.__live === 0);
+    console.log(`ok: "no" silences Claude in ${own} ms, and for everyone in ${Date.now() - t1} ms`);
   }
   host.on("dialog", (d) => d.accept());
   await host.getByRole("button", { name: "סיום לכולם" }).click();

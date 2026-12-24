@@ -9,7 +9,7 @@ import { api, copyInvite, type Correction, hostKey, type Joined } from "./api.ts
 import { ClaudeTile, type Entry, TranscriptPanel, useStickToEnd } from "./Panels.tsx";
 import { Asker } from "./ask.ts";
 import { PHRASES } from "../netlify/lib/say.ts";
-import { hush, speak } from "./speak.ts";
+import { hush, obey, speak } from "./speak.ts";
 import { Transcriber } from "./transcriber.ts";
 
 /** From this size on, people enter muted: one open microphone can spoil the sound for everyone. */
@@ -77,6 +77,7 @@ function useClaude(id: string, call: Joined) {
   const { send } = useDataChannel("line", (m) => {
     try {
       const { id, text } = JSON.parse(new TextDecoder().decode(m.payload));
+      if (m.from) obey(String(text));
       if (m.from) add({ id: String(id), name: m.from.name || "אורח", text: String(text) });
     } catch { /* ignore malformed messages */ }
   });
@@ -85,7 +86,6 @@ function useClaude(id: string, call: Joined) {
     const c = JSON.parse(new TextDecoder().decode(m.payload)) as Correction;
     add({ id: `c-${c.id}`, name: "קלוד", text: c.correction, correction: true });
     setAlert(c);
-    speak(c.correction, () => api.say(id, call.token, c.id));
   });
   // The asker gets the answer this way too, so everyone sees and hears it once.
   useDataChannel("answer", (m) => {
@@ -106,7 +106,6 @@ function useClaude(id: string, call: Joined) {
   useEffect(() => {
     if (!active) return;
     asker.current = new Asker({ meetingId: id, token: call.token, onStatus: setStatus, onAnswer() {}, onChecking: () => speak(PHRASES.checking, () => api.say(id, call.token, "checking")) });
-    speak(PHRASES.hello, () => api.say(id, call.token, "hello"));
     const tr = new Transcriber({
       meetingId: id, token: call.token, language: call.language, onTrouble: setTrouble,
       onLine(line) {
@@ -133,7 +132,7 @@ function useClaude(id: string, call: Joined) {
     };
   }, [active, id, call, room, add]);
 
-  return { active, entries, alert, trouble, status, ask: (text: string) => void asker.current?.hear(text, true) };
+  return { active, entries, alert, trouble, status, ask: (text: string) => { obey(text); void asker.current?.hear(text, true); } };
 }
 
 function Stage({ id, call, enteredMuted }: { id: string; call: Joined; enteredMuted: boolean }) {
@@ -177,7 +176,7 @@ function Stage({ id, call, enteredMuted }: { id: string; call: Joined; enteredMu
       <div className="middle">
         <section className={`stage ${claude.active ? "with-claude" : ""}`}>
           <Tiles />
-          {claude.active && <ClaudeTile alert={claude.alert} status={claude.status} trouble={claude.trouble ? "התמלול שלך לא עובד כרגע" : ""} />}
+          {claude.active && <ClaudeTile alert={claude.alert} status={claude.status} trouble={claude.trouble ? "התמלול שלך לא עובד כרגע" : ""} onQuiet={hush} />}
           {note && <div className="note" role="status">{note}</div>}
         </section>
         {panel === "chat" && <Chat chat={chat} onSent={claude.ask} />}

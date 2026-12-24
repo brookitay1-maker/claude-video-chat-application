@@ -1,5 +1,5 @@
 import { api, ApiError } from "./api.ts";
-import { isEcho } from "./speak.ts";
+import { heard, interrupt, isTalking } from "./speak.ts";
 import { Uploader } from "./uploader.ts";
 
 const RATE = 16_000;
@@ -7,6 +7,8 @@ const CHUNK_MS = 100;
 const PRE_ROLL = 4; // chunks kept from just before speech starts
 const PAUSE = 7; // quiet chunks that end a sentence
 const MIN_LOUD = 3; // shorter sounds are clicks and taps
+const MIN_LOUD_OVER = 2; // a short "no" while Claude is talking
+const OVER_LEVEL = 0.03; // louder than what is left of Claude's own voice in the microphone
 const MAX_CHUNKS = 150;
 
 const WORKLET = `
@@ -28,6 +30,10 @@ export class Sentences {
   private loud = 0;
   private quiet = 0;
   private noise = 0.004;
+  private over = 0;
+  private overHeard = false;
+
+  constructor(private talking = () => false, private onOver = () => {}) {}
 
   /** Returns a sentence when one has just ended. */
   push(chunk: Float32Array): Float32Array[] | null {
@@ -35,15 +41,18 @@ export class Sentences {
     // Background noise is learned quickly when it drops and slowly when it rises, so talking does not count as noise.
     this.noise = level < this.noise ? this.noise * 0.7 + level * 0.3 : Math.min(0.02, this.noise * 1.01 + 0.00001);
     const speech = level > Math.max(0.006, this.noise * 2.5);
+    this.over = speech && level > OVER_LEVEL && this.talking() ? this.over + 1 : 0;
+    if (this.over === MIN_LOUD_OVER) { this.overHeard = true; this.onOver(); }
     this.chunks.push(chunk);
     if (speech) { this.loud++; this.quiet = 0; } else this.quiet++;
     if (!this.loud) { if (this.chunks.length > PRE_ROLL) this.chunks.shift(); return null; }
     return this.quiet >= PAUSE || this.chunks.length >= MAX_CHUNKS ? this.flush() : null;
   }
   flush(): Float32Array[] | null {
-    const done = this.loud >= MIN_LOUD ? this.chunks : null;
+    const done = this.loud >= (this.overHeard ? MIN_LOUD_OVER : MIN_LOUD) ? this.chunks : null;
     this.chunks = [];
     this.loud = this.quiet = 0;
+    this.overHeard = false;
     return done;
   }
 }
@@ -83,7 +92,7 @@ export class RecordedSpeech {
   private node?: AudioWorkletNode;
   private source?: MediaStreamAudioSourceNode;
   private track: MediaStreamTrack | null = null;
-  private sentences = new Sentences();
+  private sentences = new Sentences(isTalking, interrupt);
   private work: Promise<unknown> = Promise.resolve();
   private waiting = 0;
   private stopped = false;
@@ -132,7 +141,7 @@ export class RecordedSpeech {
       try {
         const r = await api.hear(this.o.meetingId, this.o.token, audio);
         this.o.onTrouble(r.limit ? "התמלול הגיע למכסה להיום. אפשר לכתוב לי בצ׳אט" : "");
-        if (r.text && !isEcho(r.text)) {
+        if (heard(r.text)) {
           const line = { id: crypto.randomUUID(), text: r.text, at };
           this.uploader.add(line);
           this.o.onLine(line);
