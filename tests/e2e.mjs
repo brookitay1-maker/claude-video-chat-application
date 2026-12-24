@@ -56,7 +56,7 @@ try {
   browser = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"] });
   const errors = [];
   const open = async (url, opts = {}) => {
-    const page = await (await browser.newContext({ viewport: { width: 1280, height: 760 }, permissions: ["camera", "microphone"], ...opts })).newPage();
+    const page = await (await browser.newContext({ viewport: { width: 1280, height: 760 }, permissions: ["camera", "microphone", "clipboard-read", "clipboard-write"], ...opts })).newPage();
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(url);
     return page;
@@ -71,7 +71,10 @@ try {
   await host.getByLabel("סיסמת מארח").fill("pw");
   await host.getByRole("button", { name: "פתיחת שיחה" }).click();
   await host.waitForURL("**/m/*");
-  const link = host.url();
+  await host.getByRole("button", { name: "העתקת קישור להזמנה" }).click();
+  await host.getByRole("button", { name: "הקישור הועתק" }).waitFor();
+  const link = await host.evaluate(() => navigator.clipboard.readText());
+  assert.equal(link, host.url());
   const enter = async (p, name) => {
     await p.getByPlaceholder("השם שלך").fill(name);
     await p.waitForTimeout(800);
@@ -130,6 +133,8 @@ try {
   const id = link.split("/").pop();
   const viaApi = await (await fetch(`http://localhost:8899/api/meetings/${id}/result`)).json();
   assert.equal(viaApi.status, "done"); assert.equal(viaApi.corrections.length, 1);
+  const again = () => fetch("http://localhost:8899/api/meetings", { method: "POST", headers: { authorization: "Bearer key" }, body: "{}" }).then((r) => r.json());
+  assert.notEqual((await again()).id, (await again()).id, "every call gets its own link");
   assert.deepEqual(errors, []);
   console.log(`ok: API result. ${viaApi.transcript.length} lines, ${sttSessions} transcription sessions, ${calls.check.length} checks`);
 } finally {

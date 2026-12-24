@@ -43,3 +43,15 @@ export const api = {
     post(`/${id}/transcript`, { lines }, inCall(token), true),
   check: (id: string, token: string) => post<{ checked: boolean; retryInMs?: number }>(`/${id}/check`, {}, inCall(token)),
 };
+
+/** Copies the invite link; falls back to showing it where the clipboard is blocked. */
+export async function copyInvite(id: string): Promise<boolean> {
+  const link = `${location.origin}/m/${id}`;
+  try {
+    await navigator.clipboard.writeText(link);
+    return true;
+  } catch {
+    prompt("העתיקו את הקישור:", link);
+    return false;
+  }
+}

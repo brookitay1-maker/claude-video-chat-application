@@ -1,12 +1,13 @@
 import { PreJoin, type LocalUserChoices } from "@livekit/components-react";
 import { lazy, Suspense, useEffect, useState } from "react";
-import { api, ApiError, type Info, type Joined } from "./api.ts";
+import { api, ApiError, copyInvite, hostKey, type Info, type Joined } from "./api.ts";
 
 const Call = lazy(() => import("./Call.tsx"));
 
 export function MeetingPage({ id }: { id: string }) {
   const [info, setInfo] = useState<Info>();
   const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
   const [joined, setJoined] = useState<{ call: Joined; choices: LocalUserChoices }>();
 
   useEffect(() => {
@@ -37,6 +38,9 @@ export function MeetingPage({ id }: { id: string }) {
         <p className="muted">
           {info.claude ? "Claude נמצא בשיחה: מה שתגידו יתומלל ויסוכם." : "המארח יכול לצרף את Claude, שמתמלל ומסכם. תופיע הודעה כשזה קורה."}
         </p>
+        {hostKey(id) && (
+          <button onClick={() => copyInvite(id).then(setCopied)}>{copied ? "הקישור הועתק" : "העתקת קישור להזמנה"}</button>
+        )}
         <PreJoin
           data-lk-theme="default"
           persistUserChoices

@@ -81,6 +81,7 @@ export function SummaryPage({ id }: { id: string }) {
         <details><summary>התמלול המלא</summary>
           {r.transcript.map((l) => <p key={l.id} dir="auto"><span className="muted">{time(l.t)}</span> <b>{l.name}</b> {l.text}</p>)}</details>
       </>}
+      {hostKey(id) && r.status !== "open" && <a href="/">פתיחת שיחה חדשה עם קישור חדש</a>}
     </main>
   );
 }

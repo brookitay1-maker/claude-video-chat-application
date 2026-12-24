@@ -5,7 +5,7 @@ import {
 } from "@livekit/components-react";
 import { ConnectionState, DisconnectReason, type RoomOptions, RoomEvent, Track } from "livekit-client";
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, type Correction, hostKey, type Joined } from "./api.ts";
+import { api, copyInvite, type Correction, hostKey, type Joined } from "./api.ts";
 import { Transcriber } from "./transcriber.ts";
 
 /** From this size on, people enter muted: one open microphone can spoil the sound for everyone. */
@@ -142,8 +142,7 @@ function Stage({ id, call, enteredMuted }: { id: string; call: Joined; enteredMu
     setBusy(false);
   }
   async function copyLink() {
-    const link = `${location.origin}/m/${id}`;
-    try { await navigator.clipboard.writeText(link); setNote("הקישור הועתק."); } catch { prompt("העתיקו את הקישור:", link); }
+    if (await copyInvite(id)) setNote("הקישור הועתק. שלחו אותו למי שתרצו לצרף.");
   }
 
   return (
