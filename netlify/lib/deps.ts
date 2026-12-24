@@ -19,7 +19,7 @@ export const directMode = () => !process.env.LIVEKIT_URL;
 export function deps(direct = false): Deps {
   const e = process.env;
   const kv = blobKv();
-  const limits = { checks: Number(e.DAILY_CHECKS ?? 40), summaries: Number(e.DAILY_SUMMARIES ?? 3) };
+  const limits = { checks: Number(e.DAILY_CHECKS ?? 40), summaries: Number(e.DAILY_SUMMARIES ?? 10) };
   return {
     kv,
     rooms: direct ? directRooms(kv, Date.now) : livekitRooms(),
