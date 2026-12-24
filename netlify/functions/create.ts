@@ -1,8 +1,8 @@
 import type { Config } from "@netlify/functions";
 import { createMeeting } from "../lib/core.ts";
-import { deps } from "../lib/deps.ts";
+import { deps, notReady } from "../lib/deps.ts";
 
-export default (req: Request) => createMeeting(req, deps());
+export default async (req: Request) => notReady() ?? createMeeting(req, deps());
 
 // The limit slows down password guessing.
 export const config: Config = {

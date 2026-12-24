@@ -15,7 +15,7 @@ export function Home() {
       location.assign(`/m/${m.id}`);
     } catch (err) {
       const status = err instanceof ApiError ? err.status : 0;
-      setError(status === 401 ? "הסיסמה שגויה." : status === 429 ? "יותר מדי ניסיונות. חכו דקה ונסו שוב." : "לא הצלחנו לפתוח שיחה. נסו שוב.");
+      setError(status === 401 ? "הסיסמה שגויה." : status === 503 ? "האתר באוויר, אבל עוד לא חובר לשירות הווידאו." : status === 429 ? "יותר מדי ניסיונות. חכו דקה ונסו שוב." : "לא הצלחנו לפתוח שיחה. נסו שוב.");
       setBusy(false);
     }
   }

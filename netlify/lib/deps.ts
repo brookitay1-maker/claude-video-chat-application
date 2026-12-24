@@ -3,6 +3,14 @@ import { type Deps, internalSignature } from "./core.ts";
 import { livekitRooms } from "./livekit.ts";
 import { blobKv } from "./store.ts";
 
+/** Without these nobody can open or join a call, so say so instead of failing with a vague error. */
+export function notReady(): Response | null {
+  const missing = ["HOST_PASSWORD", "LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"].filter((k) => !process.env[k]);
+  if (!missing.length) return null;
+  console.error(`Missing environment variables: ${missing.join(", ")}`);
+  return Response.json({ error: "site is not set up yet" }, { status: 503 });
+}
+
 export function deps(): Deps {
   const e = process.env;
   return {
