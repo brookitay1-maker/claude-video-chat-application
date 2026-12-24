@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { type Brain, DailyLimit } from "./claude.ts";
 import { ownPrevious, sha } from "./core.ts";
+import { BYTES_PER_SECOND } from "./hear.ts";
 import type { Rooms } from "./livekit.ts";
 import { type Kv, update } from "./store.ts";
 import type { Meeting } from "./types.ts";
@@ -132,5 +133,20 @@ export function capped(brain: Brain, kv: Kv, now: () => number, limits: { checks
       if (!(await take("summaries"))) throw new Error("daily summary limit reached");
       return brain.summarize(...a);
     },
+  };
+}
+
+/** Limits how many seconds of speech are transcribed per day, for the whole site. */
+export function cappedHearing(hear: (pcm: Buffer) => Promise<string>, kv: Kv, now: () => number, maxSeconds: number) {
+  return async (pcm: Buffer): Promise<string> => {
+    const seconds = Math.ceil(pcm.length / BYTES_PER_SECOND);
+    const key = `usage/${new Date(now()).toISOString().slice(0, 10)}/speech`;
+    if (seconds > maxSeconds) throw new DailyLimit();
+    if (!(await kv.set(key, seconds, null))) {
+      let ok = false;
+      await update<number>(kv, key, (n) => ((ok = n + seconds <= maxSeconds) ? n + seconds : null));
+      if (!ok) throw new DailyLimit();
+    }
+    return hear(pcm);
   };
 }

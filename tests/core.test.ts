@@ -40,6 +40,7 @@ beforeEach(() => {
     },
     brain: { check: vi.fn(async () => []), answer: vi.fn(async () => "תשובה"), summarize: vi.fn(async () => summary) },
     sttToken: async () => "stt",
+    transcribe: vi.fn(async () => " שלום "),
     startSummary: vi.fn(async () => {}),
     config: { hostPassword: "pw", apiKey: "key", sttModel: "m", checkEveryMs: 20_000 },
     now: () => clock,
@@ -73,7 +74,7 @@ describe("access", () => {
   });
   it("rejects people outside the call and unknown meetings", async () => {
     const m = await create();
-    for (const a of ["stt-token", "transcript", "ask", "check"]) expect((await call(m.id, a)).status).toBe(401);
+    for (const a of ["stt-token", "transcript", "ask", "check", "hear"]) expect((await call(m.id, a)).status).toBe(401);
     expect((await call("nope", "join", { name: "a" })).status).toBe(404);
   });
   it("gives no transcription token when Claude is out", async () => {
@@ -138,6 +139,16 @@ describe("corrections", () => {
     clock += 20_000;
     await call(m.id, "check", {}, as("a"));
     expect(vi.mocked(d.brain.check).mock.calls[1][2]).toHaveLength(1);
+  });
+});
+
+describe("hearing", () => {
+  const audio = (seconds: number) => Buffer.alloc(seconds * 32_000).toString("base64");
+  it("writes down speech only while Claude is in the call, and only short recordings", async () => {
+    const m = await create({ password: "pw", claude: true }), off = await create({ password: "pw", claude: false });
+    expect((await call(m.id, "hear", { audio: audio(2) }, as("a"))).data).toEqual({ text: "שלום" });
+    expect((await call(off.id, "hear", { audio: audio(2) }, as("a"))).status).toBe(409);
+    for (const bad of [audio(21), "", 5]) expect((await call(m.id, "hear", { audio: bad }, as("a"))).status).toBe(400);
   });
 });
 

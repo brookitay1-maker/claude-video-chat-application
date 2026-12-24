@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { type Brain, DailyLimit, type PastCall } from "./claude.ts";
 import { CLAUDE_NAME } from "./name.ts";
+import { BYTES_PER_SECOND, MAX_SECONDS } from "./hear.ts";
 import type { Rooms } from "./livekit.ts";
 import { type Kv, update } from "./store.ts";
 import type { CheckState, Correction, Line, Meeting, SpeakerLog, SpokenLine } from "./types.ts";
@@ -10,6 +11,8 @@ export interface Deps {
   rooms: Rooms;
   brain: Brain;
   sttToken(): Promise<string>;
+  /** Writes down recorded speech, for browsers that cannot do it themselves. */
+  transcribe(pcm: Buffer): Promise<string>;
   /** Starts the background summary for a meeting. */
   startSummary(id: string, origin: string): Promise<void>;
   config: { hostPassword?: string; apiKey?: string; sttModel: string; sttUrl?: string; checkEveryMs: number };
@@ -214,6 +217,19 @@ export async function meetingRoute(req: Request, id: string, action: string, d: 
       if (!lines.length) return fail(400, "no lines");
       await append(id, who.identity, who.name, lines, d.kv);
       return json({ saved: lines.length });
+    }
+    case "hear": {
+      if (!m.claude || m.status !== "open") return fail(409, "claude is not in the meeting");
+      const b = await body(req);
+      const pcm = Buffer.from(typeof b.audio === "string" ? b.audio : "", "base64");
+      if (!pcm.length || pcm.length % 2 || pcm.length > MAX_SECONDS * BYTES_PER_SECOND) return fail(400, "bad audio");
+      try {
+        return json({ text: text(await d.transcribe(pcm), 1000) });
+      } catch (e) {
+        if (e instanceof DailyLimit) return json({ text: "", limit: true });
+        console.error("transcription failed", e);
+        return fail(502, "could not transcribe");
+      }
     }
     case "ask": {
       if (!m.claude || m.status !== "open") return fail(409, "claude is not in the meeting");

@@ -1,3 +1,4 @@
+import { RecordedSpeech, type SpeechOptions } from "./recorder.ts";
 import { isEcho } from "./speak.ts";
 import { Uploader } from "./uploader.ts";
 
@@ -23,7 +24,6 @@ export class BrowserSpeech {
 
   constructor(private o: { meetingId: string; token: string; onLine(l: { id: string; text: string }): void; onTrouble(t: boolean): void }) {
     this.uploader = new Uploader(o.meetingId, o.token);
-    if (!Engine) o.onTrouble(true);
   }
 
   /** Listens only while the microphone is on. */
@@ -76,4 +76,27 @@ export class BrowserSpeech {
     this.rec?.stop(); // the last sentence still arrives, and is saved
     this.uploader.stop();
   }
+}
+
+// On phones a page cannot both be in a call and use the browser's recognition: it stays silent without an error.
+const PHONE = /Android|iPhone|iPad|Mobile|SamsungBrowser/i.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+
+/** Uses the browser's free recognition where it works, and the server everywhere else. */
+export class Speech {
+  private engine: BrowserSpeech | RecordedSpeech;
+  private track: MediaStreamTrack | null = null;
+  private stopped = false;
+
+  constructor(o: SpeechOptions) {
+    this.engine = BrowserSpeech.supported && !PHONE
+      ? new BrowserSpeech({ ...o, onTrouble: (bad) => {
+          if (!bad || this.stopped || this.engine instanceof RecordedSpeech) return;
+          this.engine.stop();
+          this.engine = new RecordedSpeech(o);
+          void this.engine.listen(this.track);
+        } })
+      : new RecordedSpeech(o);
+  }
+  listen(track: MediaStreamTrack | null) { this.track = track; void this.engine.listen(track); }
+  stop() { this.stopped = true; this.engine.stop(); }
 }

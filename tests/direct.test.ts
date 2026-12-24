@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { capped, createDirect, directRooms, directRoute, MAX_PEOPLE } from "../netlify/lib/direct.ts";
+import { capped, cappedHearing, createDirect, directRooms, directRoute, MAX_PEOPLE } from "../netlify/lib/direct.ts";
 import { DailyLimit } from "../netlify/lib/claude.ts";
 import type { Kv } from "../netlify/lib/store.ts";
 import type { Meeting } from "../netlify/lib/types.ts";
@@ -66,4 +66,15 @@ it("stops calling Claude after the daily limit", async () => {
   await expect(brain.summarize("", "", [], [])).rejects.toThrow("limit");
   expect(await brain.answer(topic, [], "", "")).toBe("a");
   await expect(brain.answer(topic, [], "", "")).rejects.toBeInstanceOf(DailyLimit);
+});
+it("stops transcribing at the daily limit", async () => {
+  data.clear();
+  let day = 0, heard = 0;
+  const hear = cappedHearing(async () => { heard++; return "x"; }, kv, () => day, 10);
+  const six = Buffer.alloc(6 * 32_000);
+  await hear(six);
+  await expect(hear(six)).rejects.toBeInstanceOf(DailyLimit);
+  expect(heard).toBe(1);
+  day = 86_400_000;
+  expect(await hear(six)).toBe("x");
 });

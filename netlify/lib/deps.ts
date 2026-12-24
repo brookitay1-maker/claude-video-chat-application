@@ -1,6 +1,7 @@
 import { anthropicBrain } from "./claude.ts";
 import { type Deps, internalSignature } from "./core.ts";
-import { capped, directRooms } from "./direct.ts";
+import { capped, cappedHearing, directRooms } from "./direct.ts";
+import { transcribe } from "./hear.ts";
 import { livekitRooms } from "./livekit.ts";
 import { blobKv } from "./store.ts";
 import type { Meeting } from "./types.ts";
@@ -24,6 +25,7 @@ export function deps(direct = false): Deps {
     kv,
     rooms: direct ? directRooms(kv, Date.now) : livekitRooms(),
     brain: direct ? capped(anthropicBrain(), kv, Date.now, limits) : anthropicBrain(),
+    transcribe: cappedHearing(transcribe, kv, Date.now, Number(e.DAILY_SPEECH_MINUTES ?? 60) * 60),
     async sttToken() {
       const r = await fetch(`${e.ELEVENLABS_BASE_URL ?? "https://api.elevenlabs.io"}/v1/single-use-token/realtime_scribe`, {
         method: "POST",

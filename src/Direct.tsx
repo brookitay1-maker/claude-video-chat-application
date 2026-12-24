@@ -5,7 +5,7 @@ import { Asker } from "./ask.ts";
 import { type Local, Mesh, type Person } from "./mesh.ts";
 import { ClaudeTile, type Entry, TranscriptPanel } from "./Panels.tsx";
 import { hush, speak } from "./speak.ts";
-import { BrowserSpeech } from "./speech.ts";
+import { Speech } from "./speech.ts";
 
 const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
 const VIDEO = { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 } };
@@ -48,12 +48,13 @@ export default function DirectCall({ id, title, claude: withClaude, seat, choice
   const [claude, setClaude] = useState(withClaude);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [alert, setAlert] = useState<Correction>();
-  const [trouble, setTrouble] = useState(false);
+  const [trouble, setTrouble] = useState("");
+  const [hearing, setHearing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const asker = useRef<Asker>(undefined);
   const heardAnswers = useRef(new Set<string>());
-  const speech = useRef<BrowserSpeech>(undefined);
+  const speech = useRef<Speech>(undefined);
   const isHost = !!hostKey(id);
   const addEntry = (e: Entry) => setEntries((all) => (all.some((x) => x.id === e.id) ? all : [...all, e]));
   function showAnswer(a: Correction) {
@@ -134,12 +135,12 @@ export default function DirectCall({ id, title, claude: withClaude, seat, choice
     }).catch(() => {});
     const token = `${seat.pid}:${seat.secret}`;
     asker.current = new Asker({ meetingId: id, token, onStatus: setStatus, onAnswer(a) { showAnswer(a); mesh.current?.poke(); } });
-    const s = (speech.current = new BrowserSpeech({
-      meetingId: id, token, onTrouble: setTrouble,
+    const s = (speech.current = new Speech({
+      meetingId: id, token, onTrouble: setTrouble, onHearing: setHearing,
       onLine(l) { addEntry({ ...l, name: choices.username }); mesh.current?.line(l); void asker.current?.hear(l.text); },
     }));
     s.listen(now.current.mic ? now.current.audio : null);
-    return () => { s.stop(); hush(); setAlert(undefined); setStatus(""); speech.current = asker.current = undefined; setTrouble(false); };
+    return () => { s.stop(); hush(); setAlert(undefined); setStatus(""); speech.current = asker.current = undefined; setTrouble(""); setHearing(false); };
   }, [claude]);
   useEffect(() => {
     if (!alert) return;
@@ -239,7 +240,7 @@ export default function DirectCall({ id, title, claude: withClaude, seat, choice
               <Tile key={p.pid} stream={p.stream} name={p.name} mic={p.mic} cam={p.cam} contain
                 note={p.state === "connecting" ? "מתחבר…" : p.state === "failed" ? "החיבור לא הצליח. נסו רשת אחרת, למשל נתונים סלולריים" : undefined} />
             ))}
-            {claude && <ClaudeTile alert={alert} status={status} trouble={trouble ? "הדפדפן שלך לא מתמלל. כדאי להיכנס מ-Chrome במחשב" : ""} />}
+            {claude && <ClaudeTile alert={alert} status={status || (hearing && !alert ? "שומע אתכם…" : "")} trouble={trouble} />}
           </div>
           {people.length === 0 && <div className="note" role="status">אתם לבד כאן. העתיקו את הקישור ושלחו אותו.</div>}
           {note && <div className="note" role="status">{note}</div>}
