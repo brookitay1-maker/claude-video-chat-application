@@ -13,7 +13,7 @@ export class DailyLimit extends Error {}
 
 export interface PastCall { title: string; date: string; notes: string }
 /** What the meeting is about: its title, how it opened, what people told Claude, and the host's earlier calls. */
-export interface Topic { title: string; background: SpokenLine[]; past: PastCall[] }
+export interface Topic { title: string; background: SpokenLine[]; past: PastCall[]; /** Claude already answered in this call. */ ongoing?: boolean }
 
 export interface Brain {
   /** `made` are the corrections already given in this meeting. */

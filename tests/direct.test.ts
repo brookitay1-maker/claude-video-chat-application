@@ -66,6 +66,9 @@ it("stops calling Claude after the daily limit", async () => {
   await expect(brain.summarize("", "", [], [])).rejects.toThrow("limit");
   expect(await brain.answer(topic, [], "", "")).toBe("a");
   await expect(brain.answer(topic, [], "", "")).rejects.toBeInstanceOf(DailyLimit);
+  const ongoing = { ...topic, ongoing: true }; // a call in progress goes on, up to three times the limit
+  for (let i = 0; i < 2; i++) expect(await brain.answer(ongoing, [], "", "")).toBe("a");
+  await expect(brain.answer(ongoing, [], "", "")).rejects.toBeInstanceOf(DailyLimit);
 });
 it("stops transcribing at the daily limit", async () => {
   data.clear();
@@ -75,6 +78,8 @@ it("stops transcribing at the daily limit", async () => {
   await hear(six);
   await expect(hear(six)).rejects.toBeInstanceOf(DailyLimit);
   expect(heard).toBe(1);
+  await hear(six, true);
+  expect(heard).toBe(2);
   day = 86_400_000;
   expect(await hear(six)).toBe("x");
 });

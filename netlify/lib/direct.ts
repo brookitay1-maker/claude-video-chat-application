@@ -114,19 +114,25 @@ export function directRooms(kv: Kv, now: () => number): Rooms {
   };
 }
 
+/**
+ * A call that Claude already takes part in is not cut off in the middle when the day's limit is reached:
+ * the limit only keeps it out of new calls. This many times the limit is the end for everyone.
+ */
+const ONGOING = 3;
+
 /** Without a host password anyone can open a call, so Claude's daily work is capped to protect the owner's credits. */
 export function capped(brain: Brain, kv: Kv, now: () => number, limits: { checks: number; summaries: number; answers: number }): Brain {
-  const take = async (kind: keyof typeof limits) => {
+  const take = async (kind: keyof typeof limits, limit = limits[kind]) => {
     const key = `usage/${new Date(now()).toISOString().slice(0, 10)}/${kind}`;
-    if (await kv.set(key, 1, null)) return limits[kind] > 0;
+    if (await kv.set(key, 1, null)) return limit > 0;
     let ok = false;
-    await update<number>(kv, key, (n) => ((ok = n < limits[kind]) ? n + 1 : null));
+    await update<number>(kv, key, (n) => ((ok = n < limit) ? n + 1 : null));
     return ok;
   };
   return {
     check: async (...a) => ((await take("checks")) ? brain.check(...a) : []),
     async answer(...a) {
-      if (!(await take("answers"))) throw new DailyLimit();
+      if (!(await take("answers", limits.answers * (a[0].ongoing ? ONGOING : 1)))) throw new DailyLimit();
       return brain.answer(...a);
     },
     async summarize(...a) {
@@ -138,13 +144,14 @@ export function capped(brain: Brain, kv: Kv, now: () => number, limits: { checks
 
 /** Limits how many seconds of speech are transcribed per day, for the whole site. */
 export function cappedHearing(hear: (pcm: Buffer) => Promise<string>, kv: Kv, now: () => number, maxSeconds: number) {
-  return async (pcm: Buffer): Promise<string> => {
+  return async (pcm: Buffer, ongoing = false): Promise<string> => {
+    const limit = maxSeconds * (ongoing ? ONGOING : 1);
     const seconds = Math.ceil(pcm.length / BYTES_PER_SECOND);
     const key = `usage/${new Date(now()).toISOString().slice(0, 10)}/speech`;
-    if (seconds > maxSeconds) throw new DailyLimit();
+    if (seconds > limit) throw new DailyLimit();
     if (!(await kv.set(key, seconds, null))) {
       let ok = false;
-      await update<number>(kv, key, (n) => ((ok = n + seconds <= maxSeconds) ? n + seconds : null));
+      await update<number>(kv, key, (n) => ((ok = n + seconds <= limit) ? n + seconds : null));
       if (!ok) throw new DailyLimit();
     }
     return hear(pcm);

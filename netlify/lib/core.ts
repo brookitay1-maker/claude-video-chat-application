@@ -12,7 +12,7 @@ export interface Deps {
   brain: Brain;
   sttToken(): Promise<string>;
   /** Writes down recorded speech, for browsers that cannot do it themselves. */
-  transcribe(pcm: Buffer): Promise<string>;
+  transcribe(pcm: Buffer, ongoing: boolean): Promise<string>;
   /** Starts the background summary for a meeting. */
   startSummary(id: string, origin: string): Promise<void>;
   config: { hostPassword?: string; apiKey?: string; sttModel: string; sttUrl?: string; checkEveryMs: number };
@@ -224,7 +224,7 @@ export async function meetingRoute(req: Request, id: string, action: string, d: 
       const pcm = Buffer.from(typeof b.audio === "string" ? b.audio : "", "base64");
       if (!pcm.length || pcm.length % 2 || pcm.length > MAX_SECONDS * BYTES_PER_SECOND) return fail(400, "bad audio");
       try {
-        return json({ text: text(await d.transcribe(pcm), 1000) });
+        return json({ text: text(await d.transcribe(pcm, (await d.kv.list(`transcript/${id}/`)).length > 0), 1000) });
       } catch (e) {
         if (e instanceof DailyLimit) return json({ text: "", limit: true });
         console.error("transcription failed", e);
@@ -241,7 +241,7 @@ export async function meetingRoute(req: Request, id: string, action: string, d: 
       if (b.typed === true) await append(id, who.identity, who.name, [{ id: randomBytes(8).toString("hex"), t: d.now(), text: said }], d.kv);
       let reply: string | null;
       try {
-        reply = await d.brain.answer({ title: m.title, background: remembered(before), past: await pastCalls(m, d.kv) }, before.slice(-60), who.name, said);
+        reply = await d.brain.answer({ title: m.title, background: remembered(before), past: await pastCalls(m, d.kv), ongoing: before.some((l) => l.identity === CLAUDE) }, before.slice(-60), who.name, said);
       } catch (e) {
         if (e instanceof DailyLimit) return json({ answer: null, limit: true });
         console.error("answer failed", e);

@@ -91,7 +91,7 @@ try {
   console.log(`ok: 3 people connected with only the link (${((Date.now() - t) / 1000).toFixed(1)} s)`);
   const heard = await b.evaluate(async () => {
     const ctx = new AudioContext(); let max = 0;
-    for (const v of document.querySelectorAll(".tile video:not([muted])")) {
+    for (const v of document.querySelectorAll(".tile audio")) {
       if (!v.srcObject.getAudioTracks().length) continue;
       const a = ctx.createAnalyser(); ctx.createMediaStreamSource(v.srcObject).connect(a);
       const d = new Float32Array(a.fftSize);
@@ -115,8 +115,17 @@ try {
   console.log("ok: mute, camera and chat");
   await c.getByRole("button", { name: "יציאה" }).click();
   await host.getByText("2 בשיחה").waitFor();
+  await b.getByRole("button", { name: "כיבוי מצלמה" }).click();
   await c.getByRole("button", { name: "חזרה לשיחה" }).click();
   await enter(c, "יוסי");
+  // Someone whose camera was off from the start must still be heard.
+  await c.waitForFunction(() => {
+    const a = [...document.querySelectorAll(".tile audio")];
+    return a.length === 2 && a.every((x) => x.currentTime > 0.5 && !x.paused && !x.muted && x.srcObject.getAudioTracks()[0].readyState === "live");
+  });
+  assert.equal(await c.locator(".tile .initial").count(), 1);
+  console.log("ok: a person with the camera off is heard");
+  await b.getByRole("button", { name: "הפעלת מצלמה" }).click();
   await playing(host, 3);
   console.log("ok: leaving and coming back with the same link");
   assert.equal(await b.getByRole("button", { name: "צירוף Claude" }).count(), 0);

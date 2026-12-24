@@ -19,15 +19,22 @@ async function capture(kind: "audio" | "video", deviceId?: string): Promise<Medi
 
 function Tile({ stream, name, me, mic, cam, note, contain }: { stream: MediaStream; name: string; me?: boolean; mic: boolean; cam: boolean; note?: string; contain?: boolean }) {
   const ref = useRef<HTMLVideoElement>(null);
+  const sound = useRef<HTMLAudioElement>(null);
   const [blocked, setBlocked] = useState(false);
-  const play = () => ref.current?.play().then(() => setBlocked(false)).catch((e) => e.name === "NotAllowedError" && setBlocked(true));
+  const play = () => sound.current?.play().then(() => setBlocked(false)).catch((e) => e.name === "NotAllowedError" && setBlocked(true));
   useEffect(() => {
     if (ref.current && ref.current.srcObject !== stream) ref.current.srcObject = stream;
-    void play();
+    ref.current?.play().catch(() => {});
+    // The voice has its own player: a video element stays silent until a picture arrives, so with the camera off nobody was heard.
+    const a = sound.current, track = stream.getAudioTracks()[0];
+    if (!a || !track) return;
+    if ((a.srcObject as MediaStream | null)?.getAudioTracks()[0] !== track) a.srcObject = new MediaStream([track]);
+    if (a.paused) void play();
   });
   return (
     <div className="tile">
-      <video ref={ref} autoPlay playsInline muted={me} className={`${me && !contain ? "mirror" : ""} ${contain ? "contain" : ""}`} hidden={!cam} />
+      <video ref={ref} autoPlay playsInline muted className={`${me && !contain ? "mirror" : ""} ${contain ? "contain" : ""}`} hidden={!cam} />
+      {!me && <audio ref={sound} autoPlay />}
       {!cam && <div className="initial" aria-hidden>{name.slice(0, 1)}</div>}
       <span className="tag">{name}{me && " (אני)"}{!mic && " · מושתק"}</span>
       {note && <span className="wait">{note}</span>}
