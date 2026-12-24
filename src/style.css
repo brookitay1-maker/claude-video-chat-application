@@ -80,3 +80,9 @@ details p { padding-block:.25rem; }
   .tiles[data-count="2"],.tiles[data-count="3"] { grid-template-columns:minmax(0,1fr); }
   .tiles[data-count="5"],.tiles[data-count="6"] { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
+
+/* Netlify's free plan shows a badge in the bottom corner. Keep it off the buttons. */
+@media (max-width:900px) {
+  .controls { padding-bottom:4.25rem; }
+  .page { padding-bottom:5.5rem; }
+}
