@@ -18,3 +18,6 @@
 - Lines are saved in Netlify Blobs, one blob per participant (single writer, so no lost updates).
 - After new lines, one server-side check at a time asks Claude for clear factual errors. No error means no output.
 - Ending the call starts a background function that writes the summary.
+
+## Direct mode
+Without `LIVEKIT_URL`, calls are peer-to-peer (up to 6 people), so the site works with no accounts at all. Functions and Blobs only pass connection details between browsers; the later arrival always makes the offer. There is no relay server, so strict networks can block a connection. A meeting keeps the mode it was created in.

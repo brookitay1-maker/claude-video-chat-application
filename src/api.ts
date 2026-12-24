@@ -1,13 +1,16 @@
 import type { Correction, Status, Summary } from "../netlify/lib/types.ts";
 
 export type { Correction, Summary };
-export interface Info { id: string; title: string; language: string; createdAt: number; endedAt: number | null; claude: boolean; status: Status }
+export interface Info { id: string; title: string; language: string; createdAt: number; endedAt: number | null; claude: boolean; status: Status; mode?: "direct" }
 export interface Result extends Info {
   summary: Summary | null;
   corrections: Correction[];
   transcript: { id: string; t: number; name: string; text: string }[];
 }
 export interface Joined { token: string; url: string; participants: number; claude: boolean; title: string; language: string }
+
+/** A place in a direct call. */
+export interface Seat { pid: string; secret: string; order: number }
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -28,11 +31,16 @@ const host = (id: string) => ({ "x-host-key": hostKey(id) ?? "" });
 const inCall = (token: string) => ({ authorization: `Bearer ${token}` });
 
 export const api = {
-  async create(b: { password: string; title: string; language: string }) {
-    const m = await post<Info & { hostKey: string }>("", b);
-    localStorage.setItem(hostKeyName(m.id), m.hostKey);
+  async create(b: { password?: string; title: string; language?: string }) {
+    const m = await post<Info & { hostKey?: string }>("", b);
+    if (m.hostKey) localStorage.setItem(hostKeyName(m.id), m.hostKey);
     return m;
   },
+  mode: () => call<{ mode: "direct" | "livekit" }>(""),
+  enter: (id: string, name: string) => post<Seat>(`/${id}/enter`, { name }),
+  signal: (id: string, seat: Seat, out: { to: string; data: string }[]) =>
+    post<{ peers: { pid: string; name: string; order: number }[]; messages: { from: string; data: string }[] }>(`/${id}/signal`, { ...seat, out }),
+  leave: (id: string, seat: Seat) => post(`/${id}/leave`, seat, {}, true),
   info: (id: string) => call<Info>(`/${id}`),
   result: (id: string) => call<Result>(`/${id}/result`),
   join: (id: string, name: string) => post<Joined>(`/${id}/join`, { name }),

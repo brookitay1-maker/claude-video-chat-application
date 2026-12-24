@@ -1,9 +1,11 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { api, ApiError } from "./api.ts";
 
 export function Home() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState<"direct" | "livekit">();
+  useEffect(() => { api.mode().then((r) => setMode(r.mode)).catch(() => setError("אין חיבור לשרת. רעננו את הדף.")); }, []);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -11,7 +13,7 @@ export function Home() {
     setBusy(true);
     setError("");
     try {
-      const m = await api.create({ password: String(f.get("password")), title: String(f.get("title")), language: String(f.get("language")) });
+      const m = await api.create({ title: String(f.get("title")), ...(mode === "livekit" && { password: String(f.get("password")), language: String(f.get("language")) }) });
       location.assign(`/m/${m.id}`);
     } catch (err) {
       const status = err instanceof ApiError ? err.status : 0;
@@ -26,16 +28,16 @@ export function Home() {
       <p className="muted">פותחים שיחה, שולחים את הקישור, ומי שקיבל אותו נכנס ישר מהדפדפן.</p>
       <form onSubmit={submit} className="stack">
         <label>שם השיחה<input name="title" maxLength={120} placeholder="לדוגמה: פגישת צוות" /></label>
-        <label>השפה שמדברים בה
+        {mode === "livekit" && <><label>השפה שמדברים בה
           <select name="language" defaultValue="he">
             <option value="he">עברית</option>
             <option value="en">אנגלית</option>
             <option value="auto">כמה שפות</option>
           </select>
         </label>
-        <label>סיסמת מארח<input name="password" type="password" required autoComplete="current-password" /></label>
+        <label>סיסמת מארח<input name="password" type="password" required autoComplete="current-password" /></label></>}
         {error && <p role="alert" className="error">{error}</p>}
-        <button className="primary" disabled={busy}>{busy ? "פותח…" : "פתיחת שיחה"}</button>
+        <button className="primary" disabled={busy || !mode}>{busy ? "פותח…" : "פתיחת שיחה"}</button>
       </form>
     </main>
   );

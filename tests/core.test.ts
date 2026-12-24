@@ -14,6 +14,7 @@ function memoryKv(): Kv {
       data.set(k, { v: JSON.stringify(v), e: ++n });
       return true;
     },
+    async del(k) { data.delete(k); },
     async list(p) { return [...data.keys()].filter((k) => k.startsWith(p)); },
   };
 }

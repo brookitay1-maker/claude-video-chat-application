@@ -11,6 +11,9 @@ export function notReady(): Response | null {
   return Response.json({ error: "site is not set up yet" }, { status: 503 });
 }
 
+/** Until LiveKit is connected, calls run directly between browsers. */
+export const directMode = () => !process.env.LIVEKIT_URL;
+
 export function deps(): Deps {
   const e = process.env;
   return {

@@ -17,6 +17,8 @@ export interface Meeting {
   hostKeyHash: string;
   claude: boolean;
   status: Status;
+  /** "direct": browsers connect to each other, without LiveKit. */
+  mode?: "direct";
   summary?: Summary;
 }
 

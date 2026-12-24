@@ -2,7 +2,12 @@
 
 שיחות וידאו פרטיות דרך קישור. Claude יכול להצטרף: הוא מתמלל, מסכם בסוף, ומתקן בכתב רק כשנאמרה טעות עובדתית ברורה.
 
-## העלאה לאוויר
+## שני מצבים
+
+- **בלי מפתחות (ברירת המחדל):** לוחצים "פתיחת שיחה", מעתיקים קישור ושולחים. הדפדפנים מתחברים ישירות זה לזה. עד 6 אנשים, ועדיף עד 4. ברשתות חסומות (למשל בחלק ממקומות העבודה) החיבור עלול להיכשל. כל מי שמגיע לאתר יכול לפתוח שיחה. Claude לא זמין במצב הזה.
+- **עם LiveKit:** שיחות גדולות, סיסמת מארח ו-Claude. האתר עובר למצב הזה לבד ברגע שמוגדר `LIVEKIT_URL` ומפרסמים מחדש.
+
+## חיבור LiveKit ו-Claude
 
 1. פתחו חשבונות ב-[LiveKit Cloud](https://cloud.livekit.io) (וידאו), [ElevenLabs](https://elevenlabs.io) (תמלול), [Claude Console](https://platform.claude.com) (סיכום ותיקונים) ו-[Netlify](https://app.netlify.com) (האתר).
 2. ב-Netlify, תחת Environment variables, הגדירו:
@@ -45,5 +50,5 @@ curl -X POST https://<האתר>/api/meetings -H "Authorization: Bearer $API_KEY"
 
 ## פיתוח
 
-`npm run dev` (עם `.env` לפי `.env.example`), `npm test`, ובדיקה מלאה: `LIVEKIT_BIN=<livekit-server> node tests/e2e.mjs`.
+`npm run dev` (עם `.env` לפי `.env.example`), `npm test`, ובדיקה מלאה: `LIVEKIT_BIN=<livekit-server> node tests/e2e.mjs`. שיחה ישירה: `node tests/direct-e2e.mjs`.
 התכנון: [docs/design.md](docs/design.md).

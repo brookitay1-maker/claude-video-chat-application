@@ -6,6 +6,7 @@ export interface Kv {
   /** Returns false when the condition did not hold. `etag: null` means "only if new". */
   set(key: string, value: unknown, etag?: string | null): Promise<boolean>;
   list(prefix: string): Promise<string[]>;
+  del(key: string): Promise<void>;
 }
 
 export function blobKv(): Kv {
@@ -21,6 +22,9 @@ export function blobKv(): Kv {
     },
     async list(prefix) {
       return (await store.list({ prefix })).blobs.map((b) => b.key);
+    },
+    async del(key) {
+      await store.delete(key);
     },
   };
 }
