@@ -142,6 +142,21 @@ try {
   await b.waitForURL("**/summary");
   await b.locator(".lead").waitFor({ timeout: 90_000 });
   console.log("ok: summary:", (await b.locator("main").innerText()).slice(0, 700));
+  let sent;
+  host.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/api/meetings")) sent = r.postDataJSON(); });
+  await host.goto(base);
+  await host.getByRole("checkbox", { name: /קלוד יזכור/ }).waitFor();
+  if (shots) await host.screenshot({ path: `${shots}/home2.png` });
+  await host.getByRole("button", { name: "פתיחת שיחה" }).click();
+  await host.waitForURL("**/m/*");
+  assert.equal(sent.previous.length, 1);
+  assert.ok(link.endsWith(sent.previous[0].id));
+  await host.goto(base);
+  await host.getByRole("checkbox", { name: /קלוד יזכור/ }).uncheck();
+  await host.getByRole("button", { name: "פתיחת שיחה" }).click();
+  await host.waitForURL("**/m/*");
+  assert.equal(sent.previous, undefined);
+  console.log("ok: the next call remembers this one, unless switched off");
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

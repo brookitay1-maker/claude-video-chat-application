@@ -20,6 +20,8 @@ export interface Meeting {
   /** "direct": browsers connect to each other, without LiveKit. */
   mode?: "direct";
   summary?: Summary;
+  /** Earlier calls of the same host that Claude may draw on. */
+  previous?: string[];
 }
 
 export interface Line { id: string; t: number; text: string }

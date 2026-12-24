@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { type Brain, DailyLimit } from "./claude.ts";
-import { sha } from "./core.ts";
+import { ownPrevious, sha } from "./core.ts";
 import type { Rooms } from "./livekit.ts";
 import { type Kv, update } from "./store.ts";
 import type { Meeting } from "./types.ts";
@@ -29,8 +29,9 @@ const mailPrefix = (id: string, pid: string) => `mail/${id}/${pid}/`;
 export async function createDirect(req: Request, kv: Kv, now: number): Promise<Response> {
   const id = randomBytes(16).toString("base64url");
   const hostKey = randomBytes(24).toString("base64url");
-  const title = text((await body(req)).title, 120) || "שיחה חדשה";
-  const m: Meeting = { id, title, language: "he", createdAt: now, hostKeyHash: sha(hostKey), claude: false, status: "open", mode: "direct" };
+  const b = await body(req);
+  const title = text(b.title, 120) || "שיחה חדשה";
+  const m: Meeting = { id, title, language: "he", createdAt: now, hostKeyHash: sha(hostKey), claude: false, status: "open", mode: "direct", previous: await ownPrevious(b.previous, kv) };
   await kv.set(`meeting/${id}`, m, null);
   return json({ id, title, mode: "direct", link: new URL(`/m/${id}`, req.url).href, hostKey }, 201);
 }

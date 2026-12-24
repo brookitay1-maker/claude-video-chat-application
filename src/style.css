@@ -17,6 +17,9 @@ button:disabled { opacity:.55; cursor:default; }
 .narrow { max-width:29rem; }
 .stack { display:grid; gap:1rem; justify-items:stretch; }
 label { display:grid; gap:.3rem; }
+.check { grid-template-columns:auto 1fr; align-items:start; gap:.7rem; cursor:pointer; }
+.check input { width:1.3rem; height:1.3rem; min-height:0; margin:.1rem 0 0; accent-color:var(--sun); }
+.check small { display:block; }
 .lk-prejoin { width:100%; padding:0; background:none; }
 /* Name and join button come first, so they are visible on a phone without scrolling. */
 .lk-prejoin .lk-username-container { order:-1; }

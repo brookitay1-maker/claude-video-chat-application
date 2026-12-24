@@ -27,13 +27,24 @@ const post = <T,>(path: string, body: unknown = {}, headers: Record<string, stri
 
 const hostKeyName = (id: string) => `host-key:${id}`;
 export const hostKey = (id: string) => localStorage.getItem(hostKeyName(id));
+/** Calls opened from this browser, oldest first. */
+export function myCalls(): { id: string; key: string }[] {
+  let order: string[] = [];
+  try { order = JSON.parse(localStorage.getItem("my-calls") ?? "[]"); } catch { /* start over */ }
+  const all = Object.keys(localStorage).filter((k) => k.startsWith("host-key:")).map((k) => k.slice(9));
+  return [...all.filter((id) => !order.includes(id)), ...order].slice(-30).flatMap((id) => { const key = hostKey(id); return key ? [{ id, key }] : []; });
+}
 const host = (id: string) => ({ "x-host-key": hostKey(id) ?? "" });
 const inCall = (token: string) => ({ authorization: `Bearer ${token}` });
 
 export const api = {
-  async create(b: { password?: string; title: string; language?: string }) {
+  async create(b: { password?: string; title: string; language?: string; previous?: { id: string; key: string }[] }) {
     const m = await post<Info & { hostKey?: string }>("", b);
-    if (m.hostKey) localStorage.setItem(hostKeyName(m.id), m.hostKey);
+    if (m.hostKey) {
+      const order = [...myCalls().map((c) => c.id), m.id];
+      localStorage.setItem(hostKeyName(m.id), m.hostKey);
+      localStorage.setItem("my-calls", JSON.stringify(order.slice(-30)));
+    }
     return m;
   },
   mode: () => call<{ mode: "direct" | "livekit" }>(""),

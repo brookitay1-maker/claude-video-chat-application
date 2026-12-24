@@ -179,6 +179,33 @@ describe("asking Claude", () => {
   });
 });
 
+describe("memory between calls", () => {
+  it("draws only on earlier calls whose host key is right, and keeps that private", async () => {
+    const first = await create({ password: "pw", claude: true, title: "ראשונה" });
+    await say(first.id, "a", "1", "קלוד, התקציב 50");
+    const other = await create({ password: "pw", title: "של מישהו אחר" });
+    await say(other.id, "z", "1", "סוד");
+    const empty = await create();
+    clock += 1000;
+    const next = await create({ password: "pw", claude: true, previous: [{ id: first.id, key: first.hostKey }, { id: other.id, key: first.hostKey }, { id: empty.id, key: empty.hostKey }, { id: "../x", key: "y" }, null] } as any);
+    await call(next.id, "ask", { text: "קלוד מה התקציב" }, as("a"));
+    const { past } = vi.mocked(d.brain.answer).mock.calls[0][0];
+    expect(past.map((p) => p.title)).toEqual(["ראשונה"]);
+    expect(past[0].notes).toContain("התקציב 50");
+    expect(JSON.stringify([next, await result(next.id)])).not.toContain(first.id);
+
+    await call(first.id, "end", {}, { "x-host-key": first.hostKey });
+    await runSummary(first.id, d, 0);
+    await call(next.id, "ask", { text: "קלוד" }, as("a"));
+    expect(vi.mocked(d.brain.answer).mock.calls[1][0].past[0].notes).toContain("סיכום");
+  });
+  it("remembers nothing unless asked to", async () => {
+    const m = await create();
+    await call(m.id, "ask", { text: "קלוד" }, as("a"));
+    expect(vi.mocked(d.brain.answer).mock.calls[0][0].past).toEqual([]);
+  });
+});
+
 describe("ending", () => {
   it("closes the room, summarizes once and blocks new joins", async () => {
     const m = await create();

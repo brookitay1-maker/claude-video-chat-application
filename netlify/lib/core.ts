@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { type Brain, DailyLimit } from "./claude.ts";
+import { type Brain, DailyLimit, type PastCall } from "./claude.ts";
 import { CLAUDE_NAME } from "./name.ts";
 import type { Rooms } from "./livekit.ts";
 import { type Kv, update } from "./store.ts";
@@ -69,6 +69,7 @@ export async function createMeeting(req: Request, d: Deps): Promise<Response> {
     hostKeyHash: sha(hostKey),
     claude: b.claude === true,
     status: "open",
+    previous: await ownPrevious(b.previous, d.kv),
   };
   await d.kv.set(K.meeting(id), m, null);
   return json({ ...publicMeeting(m), link: new URL(`/m/${id}`, req.url).href, hostKey }, 201);
@@ -91,6 +92,35 @@ async function append(id: string, who: string, name: string, lines: Line[], kv: 
     const add = lines.filter((l) => !have.has(l.id));
     return add.length ? { ...log, lines: [...log.lines, ...add] } : null;
   });
+}
+
+const MAX_PREVIOUS = 5;
+
+/** Picks the host's latest calls in which something was said. The host key proves that each one is theirs. */
+export async function ownPrevious(claimed: unknown, kv: Kv): Promise<string[]> {
+  const list = (Array.isArray(claimed) ? claimed.slice(-30) : []).filter((c) => typeof c?.id === "string" && /^[\w-]{22}$/.test(c.id) && typeof c.key === "string");
+  const mine = await Promise.all(list.map(async (c) => {
+    const m = (await kv.get<Meeting>(K.meeting(c.id)))?.value;
+    if (!m || !m.hostKeyHash || !same(sha(c.key), m.hostKeyHash)) return null;
+    return (await kv.list(`transcript/${c.id}/`)).length ? m : null;
+  }));
+  return mine.filter((m) => m !== null).sort((a, b) => a.createdAt - b.createdAt).slice(-MAX_PREVIOUS).map((m) => m.id);
+}
+
+/** Short notes on earlier calls: the summary, or the talk itself if the call was never ended. */
+async function pastCalls(m: Meeting, kv: Kv): Promise<PastCall[]> {
+  const calls = await Promise.all((m.previous ?? []).map(async (id) => {
+    const p = (await kv.get<Meeting>(K.meeting(id)))?.value;
+    if (!p) return null;
+    const lines = await transcript(id, kv);
+    const told = lines.filter((l) => CLAUDE_NAME.test(l.text)).slice(0, 8).map((l) => `${l.name}: ${l.text}`);
+    const s = p.summary;
+    const notes = s
+      ? [s.overview, ...s.decisions.map((d) => `Decision: ${d}`), ...s.actionItems.map((a) => `Task: ${[a.task, a.owner, a.due].filter(Boolean).join(", ")}`), ...told]
+      : [...told, ...lines.slice(-25).map((l) => `${l.name}: ${l.text}`)];
+    return { title: p.title, date: new Date(p.createdAt).toISOString().slice(0, 10), notes: notes.join("\n").slice(0, 1200) };
+  }));
+  return calls.filter((c) => c !== null);
 }
 
 /** What Claude keeps in mind however long the call gets: how it opened, and whatever people told Claude. */
@@ -195,7 +225,7 @@ export async function meetingRoute(req: Request, id: string, action: string, d: 
       if (b.typed === true) await append(id, who.identity, who.name, [{ id: randomBytes(8).toString("hex"), t: d.now(), text: said }], d.kv);
       let reply: string | null;
       try {
-        reply = await d.brain.answer({ title: m.title, background: remembered(before) }, before.slice(-60), who.name, said);
+        reply = await d.brain.answer({ title: m.title, background: remembered(before), past: await pastCalls(m, d.kv) }, before.slice(-60), who.name, said);
       } catch (e) {
         if (e instanceof DailyLimit) return json({ answer: null, limit: true });
         console.error("answer failed", e);
@@ -238,7 +268,7 @@ async function check(m: Meeting, d: Deps): Promise<Response> {
     return json({ checked: true, corrections: 0 });
   }
   try {
-    const found = await d.brain.check({ title: m.title, background: remembered(all) }, all.filter((_, i) => !isNew[i]).slice(-30), fresh, await corrections(id, d.kv));
+    const found = await d.brain.check({ title: m.title, background: remembered(all), past: await pastCalls(m, d.kv) }, all.filter((_, i) => !isNew[i]).slice(-30), fresh, await corrections(id, d.kv));
     if (found.length) {
       const stamped = found.map((c) => ({ ...c, t: d.now() }));
       await d.kv.set(K.corrections(id), [...(await corrections(id, d.kv)), ...stamped]);

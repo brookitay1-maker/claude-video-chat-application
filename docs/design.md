@@ -29,3 +29,5 @@ Claude appears as a member of the call, with its own tile. It speaks to correct 
 The browser only looks for Claude's name; the server asks Claude whether it was really addressed. A spoken reply within 20 seconds of an answer counts as a follow-up. Answers are stored as transcript lines of the speaker id "claude" and are never fact-checked.
 
 Every check and answer also gets a memory of the meeting: its title, the first 20 lines, and every line that names Claude. So people can tell Claude at the start what the call is about, and later contradictions are noticed however long the call gets.
+
+Memory between calls has no accounts behind it. The browser that opened earlier calls holds their host keys; when it opens a new one it sends them, the server verifies each, and stores the ids of the latest five in the new meeting (never shown publicly). Notes are built from summaries when Claude is asked or checks. A guest's calls are never included, but everyone in the new call can ask about the host's.

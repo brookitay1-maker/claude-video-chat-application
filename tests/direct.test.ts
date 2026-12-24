@@ -4,7 +4,7 @@ import { DailyLimit } from "../netlify/lib/claude.ts";
 import type { Kv } from "../netlify/lib/store.ts";
 import type { Meeting } from "../netlify/lib/types.ts";
 
-const topic = { title: "", background: [] };
+const topic = { title: "", background: [], past: [] };
 const data = new Map<string, unknown>();
 const kv: Kv = {
   async get(k) { return data.has(k) ? { value: structuredClone(data.get(k)) as any } : null; },
