@@ -18,9 +18,7 @@ const mock = createServer(async (q, s) => {
   if (q.url.startsWith("/v1/single-use-token/realtime_scribe")) return s.end(JSON.stringify({ token: "stt" }));
   const b = JSON.parse(raw), content = b.messages[0].content;
   let m;
-  if (content.includes("<said by=")) {
-    m = reply({ addressed: true, answer: "הבירה של צרפת היא פריז." });
-  } else if (content.includes("<new_lines>")) {
+  if (content.includes("<new_lines>")) {
     calls.check.push(b);
     const id = calls.check.length === 1 && content.match(/\[([^\]]+)\] /)?.[1];
     m = reply({ corrections: id ? [{ lineId: id, quote: "מלחמת העצמאות הייתה ב-1950", correction: "מלחמת העצמאות התחילה ב-1947 והסתיימה ב-1949." }] : [] });
@@ -101,14 +99,8 @@ try {
   assert.equal(sttSessions, 0);
 
   await host.getByRole("button", { name: "צירוף Claude" }).click();
-  await guest.getByText("Claude בשיחה. הדברים מתומללים").waitFor();
-  await guest.locator(".fix").getByText("1947").waitFor();
-  await guest.getByRole("button", { name: /^צ׳אט/ }).click();
-  await guest.getByLabel("הודעה").fill("קלוד, מה הבירה של צרפת?");
-  await guest.getByRole("button", { name: "שליחה" }).click();
-  await Promise.all([host, guest].map((p) => p.locator(".fix").getByText("פריז").waitFor()));
-  await guest.getByRole("button", { name: /^צ׳אט/ }).click();
-  console.log("ok: Claude answers a question from the chat, on every screen");
+  await guest.locator(".tile.claude", { hasText: "מקשיב ומתמלל" }).waitFor();
+  await guest.locator(".claude.speaking").getByText("1947").waitFor();
   console.log("ok: everyone is told Claude is in, and sees the correction");
   await shot(guest, "correction"); await shot(guests[3], "mobile");
   await guest.getByRole("button", { name: "תמלול" }).click();
@@ -116,7 +108,7 @@ try {
   await guest.getByRole("button", { name: /צ׳אט/ }).click();
   await guest.getByLabel("הודעה").fill("שלום לכולם");
   await guest.getByRole("button", { name: "שליחה" }).click();
-  await host.getByRole("button", { name: "צ׳אט (2)" }).click();
+  await host.getByRole("button", { name: "צ׳אט (1)" }).click();
   await host.getByText("שלום לכולם").waitFor();
   console.log("ok: live transcript and chat");
   await shot(host, "host");

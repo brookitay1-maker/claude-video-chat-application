@@ -49,7 +49,6 @@ export const api = {
   sttToken: (id: string, token: string) => post<{ token: string; model: string; baseUri: string | null }>(`/${id}/stt-token`, {}, inCall(token)),
   transcript: (id: string, token: string, lines: { id: string; text: string; ageMs: number }[]) =>
     post(`/${id}/transcript`, { lines }, inCall(token), true),
-  ask: (id: string, token: string, text: string) => post<{ answer: Correction | null; limit?: boolean }>(`/${id}/ask`, { text }, inCall(token)),
   check: (id: string, token: string) => post<{ checked: boolean; retryInMs?: number }>(`/${id}/check`, {}, inCall(token)),
 };
 

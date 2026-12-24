@@ -49,8 +49,6 @@ export class Mesh {
     }
   }
 
-  /** Claude's answer is waiting on the server: fetch it now instead of at the next poll. */
-  poke() { this.tell({ poke: true }); }
   say(text: string) { this.tell({ chat: text }); }
   line(l: { id: string; text: string }) { this.tell({ line: { id: l.id, text: l.text } }); }
 
@@ -134,7 +132,6 @@ export class Mesh {
       const m = JSON.parse(e.data);
       if (typeof m.chat === "string") this.on.chat(name, m.chat.slice(0, 2000));
       if (typeof m.line?.text === "string") this.on.line(name, { id: String(m.line.id), text: m.line.text.slice(0, 4000) });
-      if (m.poke) this.soon(0);
       if (m.bye) return this.drop(pid);
       if (m.state) { link.person.mic = !!m.state.mic; link.person.cam = !!m.state.cam; this.emit(); }
     };

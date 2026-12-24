@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMeeting, type Deps, internalSignature, meetingRoute, runSummary, validSignature } from "../netlify/lib/core.ts";
-import { DailyLimit } from "../netlify/lib/claude.ts";
 import type { Kv } from "../netlify/lib/store.ts";
 
 function memoryKv(): Kv {
@@ -38,7 +37,7 @@ beforeEach(() => {
       setClaude: vi.fn(async () => {}), send: vi.fn(async () => {}), close: vi.fn(async () => {}),
       finishedRoom: async () => null,
     },
-    brain: { check: vi.fn(async () => []), answer: vi.fn(async () => "תשובה"), summarize: vi.fn(async () => summary) },
+    brain: { check: vi.fn(async () => []), summarize: vi.fn(async () => summary) },
     sttToken: async () => "stt",
     startSummary: vi.fn(async () => {}),
     config: { hostPassword: "pw", apiKey: "key", sttModel: "m", checkEveryMs: 20_000 },
@@ -73,7 +72,7 @@ describe("access", () => {
   });
   it("rejects people outside the call and unknown meetings", async () => {
     const m = await create();
-    for (const a of ["stt-token", "transcript", "ask", "check"]) expect((await call(m.id, a)).status).toBe(401);
+    for (const a of ["stt-token", "transcript", "check"]) expect((await call(m.id, a)).status).toBe(401);
     expect((await call("nope", "join", { name: "a" })).status).toBe(404);
   });
   it("gives no transcription token when Claude is out", async () => {
@@ -134,31 +133,6 @@ describe("corrections", () => {
     clock += 20_000;
     await call(m.id, "check", {}, as("a"));
     expect(vi.mocked(d.brain.check).mock.calls[1][1]).toHaveLength(1);
-  });
-});
-
-describe("asking Claude", () => {
-  it("answers everyone, keeps the answer, and never fact-checks itself", async () => {
-    const m = await create();
-    await say(m.id, "a", "1", "context");
-    const r = await call(m.id, "ask", { text: "קלוד, מה השעה?" }, as("a"));
-    expect(r.data.answer).toMatchObject({ speaker: "A", correction: "תשובה" });
-    expect(vi.mocked(d.brain.answer).mock.calls[0][0].map((l) => l.text)).toEqual(["context"]);
-    expect(d.rooms.send).toHaveBeenCalledWith(m.id, "answer", expect.objectContaining({ correction: "תשובה" }));
-    await call(m.id, "ask", { text: "ועוד" }, as("a"));
-    expect((await result(m.id)).transcript.filter((l: any) => l.name === "Claude")).toHaveLength(2);
-    await call(m.id, "check", {}, as("a"));
-    expect(vi.mocked(d.brain.check).mock.calls[0][1].map((l) => l.text)).toEqual(["context"]);
-  });
-  it("stays silent when not addressed, out of the call, or over the limit", async () => {
-    const m = await create();
-    vi.mocked(d.brain.answer).mockResolvedValueOnce(null);
-    expect((await call(m.id, "ask", { text: "הענן" }, as("a"))).data).toEqual({ answer: null });
-    vi.mocked(d.brain.answer).mockRejectedValueOnce(new DailyLimit());
-    expect((await call(m.id, "ask", { text: "קלוד" }, as("a"))).data).toEqual({ answer: null, limit: true });
-    expect(d.rooms.send).not.toHaveBeenCalled();
-    await call(m.id, "claude", { active: false }, { "x-host-key": m.hostKey });
-    expect((await call(m.id, "ask", { text: "קלוד" }, as("a"))).status).toBe(409);
   });
 });
 

@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { type Brain, DailyLimit } from "./claude.ts";
+import type { Brain } from "./claude.ts";
 import { sha } from "./core.ts";
 import type { Rooms } from "./livekit.ts";
 import { type Kv, update } from "./store.ts";
@@ -113,8 +113,8 @@ export function directRooms(kv: Kv, now: () => number): Rooms {
 }
 
 /** Without a host password anyone can open a call, so Claude's daily work is capped to protect the owner's credits. */
-export function capped(brain: Brain, kv: Kv, now: () => number, limits: { checks: number; summaries: number; answers: number }): Brain {
-  const take = async (kind: keyof typeof limits) => {
+export function capped(brain: Brain, kv: Kv, now: () => number, limits: { checks: number; summaries: number }): Brain {
+  const take = async (kind: "checks" | "summaries") => {
     const key = `usage/${new Date(now()).toISOString().slice(0, 10)}/${kind}`;
     if (await kv.set(key, 1, null)) return limits[kind] > 0;
     let ok = false;
@@ -123,10 +123,6 @@ export function capped(brain: Brain, kv: Kv, now: () => number, limits: { checks
   };
   return {
     check: async (a, b) => ((await take("checks")) ? brain.check(a, b) : []),
-    async answer(...a) {
-      if (!(await take("answers"))) throw new DailyLimit();
-      return brain.answer(...a);
-    },
     async summarize(...a) {
       if (!(await take("summaries"))) throw new Error("daily summary limit reached");
       return brain.summarize(...a);

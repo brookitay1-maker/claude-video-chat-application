@@ -1,6 +1,5 @@
 import { expect, it } from "vitest";
 import { capped, createDirect, directRooms, directRoute, MAX_PEOPLE } from "../netlify/lib/direct.ts";
-import { DailyLimit } from "../netlify/lib/claude.ts";
 import type { Kv } from "../netlify/lib/store.ts";
 import type { Meeting } from "../netlify/lib/types.ts";
 
@@ -58,11 +57,9 @@ it("lets only the server speak as Claude, and knows callers by their seat", asyn
 });
 it("stops calling Claude after the daily limit", async () => {
   let calls = 0;
-  const brain = capped({ check: async () => { calls++; return []; }, answer: async () => { calls++; return "a"; }, summarize: async () => { calls++; return {} as any; } }, kv, () => 0, { checks: 2, summaries: 1, answers: 1 });
+  const brain = capped({ check: async () => { calls++; return []; }, summarize: async () => { calls++; return {} as any; } }, kv, () => 0, { checks: 2, summaries: 1 });
   for (let i = 0; i < 5; i++) await brain.check([], []);
   expect(calls).toBe(2);
   await brain.summarize("", "", [], []);
   await expect(brain.summarize("", "", [], [])).rejects.toThrow("limit");
-  expect(await brain.answer([], "", "")).toBe("a");
-  await expect(brain.answer([], "", "")).rejects.toBeInstanceOf(DailyLimit);
 });

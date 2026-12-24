@@ -1,6 +1,6 @@
 import type { RealtimeConnection } from "@elevenlabs/client";
 import { api } from "./api.ts";
-import { isEcho } from "./ask.ts";
+import { isEcho } from "./speak.ts";
 import { Uploader } from "./uploader.ts";
 
 const RATE = 16_000;

@@ -19,7 +19,7 @@ export const directMode = () => !process.env.LIVEKIT_URL;
 export function deps(direct = false): Deps {
   const e = process.env;
   const kv = blobKv();
-  const limits = { checks: Number(e.DAILY_CHECKS ?? 15), summaries: Number(e.DAILY_SUMMARIES ?? 3), answers: Number(e.DAILY_ANSWERS ?? 25) };
+  const limits = { checks: Number(e.DAILY_CHECKS ?? 40), summaries: Number(e.DAILY_SUMMARIES ?? 3) };
   return {
     kv,
     rooms: direct ? directRooms(kv, Date.now) : livekitRooms(),
@@ -46,7 +46,7 @@ export function deps(direct = false): Deps {
       apiKey: e.API_KEY,
       sttModel: e.STT_MODEL || "scribe_v2_realtime",
       sttUrl: e.STT_WS_URL,
-      checkEveryMs: (Number(e.CHECK_INTERVAL_SECONDS) || (direct ? 90 : 20)) * 1000,
+      checkEveryMs: (Number(e.CHECK_INTERVAL_SECONDS) || (direct ? 30 : 20)) * 1000,
     },
     now: Date.now,
   };
