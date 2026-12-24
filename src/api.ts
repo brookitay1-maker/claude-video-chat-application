@@ -47,7 +47,7 @@ export const api = {
     }
     return m;
   },
-  mode: () => call<{ mode: "direct" | "livekit" }>(""),
+  mode: () => call<{ mode: "direct" | "livekit"; ai: boolean }>(""),
   enter: (id: string, name: string) => post<Seat>(`/${id}/enter`, { name }),
   signal: (id: string, seat: Seat, out: { to: string; data: string }[]) =>
     post<{ peers: { pid: string; name: string; order: number }[]; messages: { from: string; data: string }[] }>(`/${id}/signal`, { ...seat, out }),

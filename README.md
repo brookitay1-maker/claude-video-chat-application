@@ -11,6 +11,16 @@
 - **זיכרון בין שיחות:** קלוד מכיר את 5 השיחות האחרונות שנפתחו מאותו דפדפן (סיכום, או סוף התמלול אם השיחה לא הסתיימה). אפשר לכבות בסימון בדף הפתיחה. כל מי שבשיחה יכול לשאול אותו עליהן. ב-API שולחים `previous: [{id, key}]`, כש-`key` הוא ה-`hostKey` של השיחה ההיא.
 - **עם LiveKit:** שיחות גדולות, סיסמת מארח ו-Claude. האתר עובר למצב הזה לבד ברגע שמוגדר `LIVEKIT_URL` ומפרסמים מחדש.
 
+## פרסום ב-Vercel (בלי Claude)
+
+`vercel.json` ו-`scripts/vercel.mjs` בונים שם את השיחות הישירות: וידאו, קול, צ'אט ושיתוף מסך. Claude, התמלול והסיכום לא זמינים שם, והכפתורים שלהם מוסתרים.
+
+1. ב-[vercel.com/new](https://vercel.com/new) בוחרים את המאגר ולוחצים Deploy, בלי לשנות הגדרות.
+2. בפרויקט, תחת Storage, מוסיפים Upstash for Redis בתוכנית החינמית (אזור Frankfurt) ומחברים לפרויקט.
+3. תחת Deployments לוחצים Redeploy.
+
+התוכנית החינמית של Upstash כוללת 500 אלף פקודות בחודש. שיחה משתמשת בכ-3,200 לשעה לכל משתתף. הנתונים נמחקים חצי שנה אחרי השינוי האחרון.
+
 ## חיבור LiveKit ו-Claude
 
 1. פתחו חשבונות ב-[LiveKit Cloud](https://cloud.livekit.io) (וידאו), [ElevenLabs](https://elevenlabs.io) (תמלול), [Claude Console](https://platform.claude.com) (סיכום ותיקונים) ו-[Netlify](https://app.netlify.com) (האתר).
@@ -54,5 +64,5 @@ curl -X POST https://<האתר>/api/meetings -H "Authorization: Bearer $API_KEY"
 
 ## פיתוח
 
-`npm run dev` (עם `.env` לפי `.env.example`), `npm test`, ובדיקה מלאה: `LIVEKIT_BIN=<livekit-server> node tests/e2e.mjs`. שיחה ישירה: `node tests/direct-e2e.mjs`. דיבור מטלפון: `node tests/voice-e2e.mjs`.
+`npm run dev` (עם `.env` לפי `.env.example`), `npm test`, ובדיקה מלאה: `LIVEKIT_BIN=<livekit-server> node tests/e2e.mjs`. שיחה ישירה: `node tests/direct-e2e.mjs`. דיבור מטלפון: `node tests/voice-e2e.mjs`. הגרסה של Vercel (דורש redis-server): `node scripts/vercel.mjs && node tests/vercel-e2e.mjs`.
 התכנון: [docs/design.md](docs/design.md).

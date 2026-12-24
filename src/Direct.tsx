@@ -43,7 +43,7 @@ function Tile({ stream, name, me, mic, cam, note, contain }: { stream: MediaStre
   );
 }
 
-export default function DirectCall({ id, title, claude: withClaude, seat, choices }: { id: string; title: string; claude: boolean; seat: Seat; choices: LocalUserChoices }) {
+export default function DirectCall({ id, title, claude: withClaude, ai, seat, choices }: { id: string; title: string; claude: boolean; ai: boolean; seat: Seat; choices: LocalUserChoices }) {
   const [people, setPeople] = useState<Person[]>([]);
   const [local, setLocal] = useState<Local>({ audio: null, video: null, mic: false, cam: false });
   const [mine] = useState(() => new MediaStream());
@@ -75,7 +75,7 @@ export default function DirectCall({ id, title, claude: withClaude, seat, choice
   }
   const toggle = (p: "chat" | "transcript") => setPanel(panel === p ? "" : p);
   const [read, setRead] = useState(0);
-  const [left, setLeft] = useState<"" | "left" | "lost">("");
+  const [left, setLeft] = useState<"" | "left" | "lost" | "ended">("");
   const mesh = useRef<Mesh>(undefined);
   const now = useRef(local);
   const camera = useRef<MediaStreamTrack | null>(null);
@@ -107,7 +107,7 @@ export default function DirectCall({ id, title, claude: withClaude, seat, choice
         if (msg.ended) {
           speech.current?.stop();
           setNote("המארח סיים את השיחה.");
-          setTimeout(() => location.assign(`/m/${id}/summary`), 2500);
+          setTimeout(finished, 2500);
         }
       },
     }));
@@ -203,6 +203,12 @@ export default function DirectCall({ id, title, claude: withClaude, seat, choice
       apply({ ...now.current, video: screen, cam: true });
     } catch { /* the person closed the picker */ }
   }
+  /** Without Claude there is no summary to show. */
+  function finished() {
+    if (ai) return location.assign(`/m/${id}/summary`);
+    leave();
+    setLeft("ended");
+  }
   function leave() {
     speech.current?.stop();
     mesh.current?.bye();
@@ -225,8 +231,8 @@ export default function DirectCall({ id, title, claude: withClaude, seat, choice
   if (left) {
     return (
       <main className="page narrow stack">
-        <h1>{left === "left" ? "יצאת מהשיחה" : "החיבור לשיחה נותק"}</h1>
-        <button className="primary" onClick={() => location.reload()}>חזרה לשיחה</button>
+        <h1>{left === "ended" ? "השיחה הסתיימה" : left === "left" ? "יצאת מהשיחה" : "החיבור לשיחה נותק"}</h1>
+        {left !== "ended" && <button className="primary" onClick={() => location.reload()}>חזרה לשיחה</button>}
         {claude && <a href={`/m/${id}/summary`}>לדף הסיכום</a>}
         <a href="/">פתיחת שיחה חדשה עם קישור חדש</a>
       </main>
@@ -272,7 +278,7 @@ export default function DirectCall({ id, title, claude: withClaude, seat, choice
         {"getDisplayMedia" in (navigator.mediaDevices ?? {}) && <button aria-pressed={sharing} onClick={toggleShare}>{sharing ? "עצירת שיתוף" : "שיתוף מסך"}</button>}
         <button aria-pressed={open} onClick={() => toggle("chat")}>צ׳אט{!open && unread > 0 && ` (${unread})`}</button>
         {claude && <button aria-pressed={panel === "transcript"} onClick={() => toggle("transcript")}>תמלול</button>}
-        {isHost && (
+        {isHost && ai && (
           <button className="accent" disabled={busy} onClick={() => hostAction(async () => setClaude((await api.claude(id, !claude)).claude))}>
             {claude ? "הוצאת Claude" : "צירוף Claude"}
           </button>
@@ -282,7 +288,7 @@ export default function DirectCall({ id, title, claude: withClaude, seat, choice
           <button className="danger" disabled={busy} onClick={() => confirm("לסיים את השיחה לכולם?") && hostAction(async () => {
             await api.end(id);
             speech.current?.stop();
-            setTimeout(() => location.assign(`/m/${id}/summary`), 1500);
+            setTimeout(finished, 1500);
           })}>סיום לכולם</button>
         )}
       </footer>

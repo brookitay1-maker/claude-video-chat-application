@@ -3,7 +3,7 @@ import { type Brain, DailyLimit } from "./claude.ts";
 import { ownPrevious, sha } from "./core.ts";
 import { BYTES_PER_SECOND } from "./hear.ts";
 import type { Rooms } from "./livekit.ts";
-import { type Kv, update } from "./store.ts";
+import { entries, type Kv, update } from "./store.ts";
 import type { Meeting } from "./types.ts";
 
 /**
@@ -38,12 +38,9 @@ export async function createDirect(req: Request, kv: Kv, now: number): Promise<R
 }
 
 async function livePeers(id: string, kv: Kv, now: number) {
-  const keys = await kv.list(peerPrefix(id));
-  const all = await Promise.all(keys.map(async (key) => {
-    const p = await kv.get<Peer>(key);
-    if (!p) return null;
-    if (now - p.value.seen > GONE_MS) { await kv.del(key); return null; }
-    return { pid: key.slice(peerPrefix(id).length), name: p.value.name, order: p.value.order };
+  const all = await Promise.all((await entries<Peer>(kv, peerPrefix(id))).map(async ({ key, value: p }) => {
+    if (now - p.seen > GONE_MS) { await kv.del(key); return null; }
+    return { pid: key.slice(peerPrefix(id).length), name: p.name, order: p.order };
   }));
   return all.filter((p) => p !== null);
 }
@@ -79,13 +76,10 @@ export async function directRoute(req: Request, m: Meeting, action: string, kv: 
     await Promise.all(out.map((x: any) =>
       kv.set(`${mailPrefix(m.id, x.to)}${now}-${randomBytes(4).toString("hex")}`, { from: pid, data: x.data })));
     if (now - me.seen > TOUCH_MS) await kv.set(key, { ...me, seen: now });
-    const [peers, mail] = await Promise.all([livePeers(m.id, kv, now), kv.list(mailPrefix(m.id, pid))]);
-    const messages = await Promise.all(mail.sort().map(async (k) => {
-      const v = (await kv.get<{ from: string; data: string }>(k))?.value;
-      await kv.del(k);
-      return v;
-    }));
-    return json({ peers: peers.filter((p) => p.pid !== pid), messages: messages.filter(Boolean) });
+    const [peers, mail] = await Promise.all([livePeers(m.id, kv, now), entries<{ from: string; data: string }>(kv, mailPrefix(m.id, pid))]);
+    await Promise.all(mail.map((x) => kv.del(x.key)));
+    const messages = mail.sort((a, b) => (a.key < b.key ? -1 : 1)).map((x) => x.value);
+    return json({ peers: peers.filter((p) => p.pid !== pid), messages });
   }
   return json({ error: "not found" }, 404);
 }

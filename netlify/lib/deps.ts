@@ -1,9 +1,9 @@
 import { anthropicBrain } from "./claude.ts";
-import { type Deps, internalSignature } from "./core.ts";
+import { type Deps, internalSignature, runSummary } from "./core.ts";
 import { capped, cappedHearing, directRooms } from "./direct.ts";
 import { transcribe } from "./hear.ts";
 import { livekitRooms } from "./livekit.ts";
-import { blobKv } from "./store.ts";
+import { openKv } from "./store.ts";
 import type { Meeting } from "./types.ts";
 
 /** Without these nobody can open or join a call, so say so instead of failing with a vague error. */
@@ -17,9 +17,12 @@ export function notReady(): Response | null {
 /** Until LiveKit is connected, calls run directly between browsers. */
 export const directMode = () => !process.env.LIVEKIT_URL;
 
+/** Netlify supplies Claude by itself. Elsewhere it needs a key, and without one the calls work without Claude. */
+export const aiReady = () => !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_BASE_URL);
+
 export function deps(direct = false): Deps {
   const e = process.env;
-  const kv = blobKv();
+  const kv = openKv();
   const limits = { checks: Number(e.DAILY_CHECKS ?? 40), summaries: Number(e.DAILY_SUMMARIES ?? 10), answers: Number(e.DAILY_ANSWERS ?? 60) };
   return {
     kv,
@@ -35,6 +38,7 @@ export function deps(direct = false): Deps {
       return ((await r.json()) as { token: string }).token;
     },
     async startSummary(id, origin) {
+      if (!aiReady()) return runSummary(id, deps(direct), 0); // nothing was transcribed, so this only closes the call
       const m = (await kv.get<Meeting>(`meeting/${id}`))!.value;
       const r = await fetch(new URL("/api/internal/summarize", origin), {
         method: "POST",

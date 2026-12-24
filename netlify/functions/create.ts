@@ -1,12 +1,12 @@
 import type { Config } from "@netlify/functions";
 import { createMeeting } from "../lib/core.ts";
-import { deps, directMode, notReady } from "../lib/deps.ts";
+import { aiReady, deps, directMode, notReady } from "../lib/deps.ts";
 import { createDirect } from "../lib/direct.ts";
-import { blobKv } from "../lib/store.ts";
+import { openKv } from "../lib/store.ts";
 
 export default async (req: Request) => {
-  if (req.method === "GET") return Response.json({ mode: directMode() ? "direct" : "livekit" }, { headers: { "cache-control": "no-store" } });
-  if (req.method === "POST" && directMode()) return createDirect(req, blobKv(), Date.now());
+  if (req.method === "GET") return Response.json({ mode: directMode() ? "direct" : "livekit", ai: aiReady() }, { headers: { "cache-control": "no-store" } });
+  if (req.method === "POST" && directMode()) return createDirect(req, openKv(), Date.now());
   return notReady() ?? createMeeting(req, deps());
 };
 

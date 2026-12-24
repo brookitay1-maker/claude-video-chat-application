@@ -6,7 +6,8 @@ export function Home() {
   const [busy, setBusy] = useState(false);
   const [previous] = useState(myCalls);
   const [mode, setMode] = useState<"direct" | "livekit">();
-  useEffect(() => { api.mode().then((r) => setMode(r.mode)).catch(() => setError("אין חיבור לשרת. רעננו את הדף.")); }, []);
+  const [ai, setAi] = useState(false);
+  useEffect(() => { api.mode().then((r) => { setMode(r.mode); setAi(r.ai); }).catch((e) => setError(e instanceof ApiError && e.status === 503 ? "האתר באוויר, אבל האחסון שלו עוד לא חובר." : "אין חיבור לשרת. רעננו את הדף.")); }, []);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -39,7 +40,7 @@ export function Home() {
           </select>
         </label>
         <label>סיסמת מארח<input name="password" type="password" required autoComplete="current-password" /></label></>}
-        {previous.length > 0 && (
+        {ai && previous.length > 0 && (
           <label className="check">
             <input type="checkbox" name="remember" defaultChecked={localStorage.getItem("remember") !== "no"} />
             <span>קלוד יזכור את השיחות הקודמות שפתחתם כאן<small className="muted">כל מי שיהיה בשיחה יוכל לשאול אותו עליהן.</small></span>

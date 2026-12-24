@@ -7,12 +7,14 @@ const DirectCall = lazy(() => import("./Direct.tsx"));
 
 export function MeetingPage({ id }: { id: string }) {
   const [info, setInfo] = useState<Info>();
+  const [ai, setAi] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [joined, setJoined] = useState<{ call: Joined; choices: LocalUserChoices }>();
   const [seat, setSeat] = useState<{ seat: Seat; choices: LocalUserChoices }>();
 
   useEffect(() => {
+    api.mode().then((r) => setAi(r.ai)).catch(() => {});
     api.info(id).then((m) => {
       document.title = m.title;
       if (m.status === "open") setInfo(m);
@@ -39,7 +41,7 @@ export function MeetingPage({ id }: { id: string }) {
   }
 
   if (seat && info) {
-    return <Suspense fallback={<main className="page">מתחבר…</main>}><DirectCall id={id} title={info.title} claude={info.claude} {...seat} /></Suspense>;
+    return <Suspense fallback={<main className="page">מתחבר…</main>}><DirectCall id={id} title={info.title} claude={info.claude} ai={ai} {...seat} /></Suspense>;
   }
   if (joined) {
     return <Suspense fallback={<main className="page">מתחבר…</main>}><Call id={id} {...joined} /></Suspense>;
@@ -50,7 +52,7 @@ export function MeetingPage({ id }: { id: string }) {
         <h1>{info.title}</h1>
         <p className="muted">
           {info.mode === "direct" && "שלחו את הקישור למי שתרצו לצרף. עד 6 אנשים בשיחה. "}
-          {info.claude ? "Claude נמצא בשיחה: מה שתגידו יתומלל ויסוכם." : "המארח יכול לצרף את Claude, שמתמלל ומסכם. תופיע הודעה כשזה קורה."}
+          {info.claude ? "Claude נמצא בשיחה: מה שתגידו יתומלל ויסוכם." : ai && "המארח יכול לצרף את Claude, שמתמלל ומסכם. תופיע הודעה כשזה קורה."}
         </p>
         {(hostKey(id) || info.mode === "direct") && (
           <button onClick={() => copyInvite(id).then(setCopied)}>{copied ? "הקישור הועתק" : "העתקת קישור להזמנה"}</button>

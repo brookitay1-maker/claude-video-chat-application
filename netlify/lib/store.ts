@@ -1,4 +1,5 @@
 import { getStore } from "@netlify/blobs";
+import { redisKv } from "./redis.ts";
 
 /** Minimal key-value contract, so handlers can be tested without Netlify. */
 export interface Kv {
@@ -7,9 +8,30 @@ export interface Kv {
   set(key: string, value: unknown, etag?: string | null): Promise<boolean>;
   list(prefix: string): Promise<string[]>;
   del(key: string): Promise<void>;
+  /** Everything under a prefix in one request, where the storage can do that. */
+  entries?<T>(prefix: string): Promise<{ key: string; value: T }[]>;
 }
 
-export function blobKv(): Kv {
+export async function entries<T>(kv: Kv, prefix: string): Promise<{ key: string; value: T }[]> {
+  if (kv.entries) return kv.entries<T>(prefix);
+  const all = await Promise.all((await kv.list(prefix)).map(async (key) => ({ key, found: await kv.get<T>(key) })));
+  return all.flatMap(({ key, found }) => (found ? [{ key, value: found.value }] : []));
+}
+
+/** Vercel's Upstash integration sets the KV_ names. */
+const redis = () => {
+  const e = process.env;
+  return [e.KV_REST_API_URL ?? e.UPSTASH_REDIS_REST_URL, e.KV_REST_API_TOKEN ?? e.UPSTASH_REDIS_REST_TOKEN] as const;
+};
+export const storageReady = () => redis().every(Boolean);
+
+/** Redis where it is connected (Vercel), otherwise Netlify Blobs. */
+export function openKv(): Kv {
+  const [url, token] = redis();
+  return url && token ? redisKv(url, token) : blobKv();
+}
+
+function blobKv(): Kv {
   const store = getStore({ name: "meetings", consistency: "strong" });
   return {
     async get<T>(key: string) {
