@@ -139,10 +139,15 @@ try {
   assert.deepEqual(await (await fetch(`${base}/api/meetings`)).json(), { mode: "direct", ai: false });
 
   const errors = [];
-  const open = async (url) => {
+  const open = async (url, camera) => {
     // https in links comes from the real site; here the page is plain http on localhost.
     const p = await (await browser.newContext({ permissions: ["camera", "microphone"] })).newPage();
     p.setDefaultTimeout(20_000);
+    // "missing": there is no camera, or it was refused. "stuck": nobody answered the question about the camera.
+    if (camera) await p.addInitScript((camera) => {
+      const m = navigator.mediaDevices, get = m.getUserMedia.bind(m);
+      m.getUserMedia = (c) => !c.video ? get(c) : camera === "stuck" ? new Promise(() => {}) : Promise.reject(new DOMException("Requested device not found", "NotFoundError"));
+    }, camera);
     p.on("pageerror", (e) => errors.push(e.message));
     await p.goto(url);
     return p;
@@ -158,9 +163,9 @@ try {
   const link = a.url(), id = link.split("/m/")[1];
   await enter(a, "דנה");
   assert.equal(await a.getByText(/Claude|קלוד/).count(), 0);
-  const b = await open(link), c = await open(link);
+  const b = await open(link, "missing"), c = await open(link, "stuck");
   await enter(b, "אבי");
-  await b.getByRole("button", { name: "כיבוי מצלמה" }).click();
+  await b.getByText("המצלמה לא זמינה, אבל שומעים אתכם").waitFor();
   await enter(c, "מיכל");
   for (const p of [a, b, c]) {
     await p.waitForFunction(() => {
@@ -168,7 +173,17 @@ try {
       return s.length === 2 && s.every((x) => x.currentTime > 0.5 && !x.paused);
     });
   }
-  console.log("ok: 3 people hear each other, one with the camera off");
+  for (const p of [a, b, c]) {
+    const loud = await p.evaluate(() => Promise.all([...document.querySelectorAll(".tile audio")].map(async (x) => {
+      const ctx = new AudioContext(), n = ctx.createAnalyser(), d = new Float32Array(n.fftSize);
+      ctx.createMediaStreamSource(x.srcObject).connect(n);
+      let max = 0;
+      for (let i = 0; i < 25; i++) { n.getFloatTimeDomainData(d); max = Math.max(max, ...d.map(Math.abs)); await new Promise((r) => setTimeout(r, 100)); }
+      return max;
+    })));
+    assert.ok(loud.length === 2 && loud.every((x) => x > 0.01), `sound must arrive from everyone: ${loud}`);
+  }
+  console.log("ok: 3 people hear each other: one has no camera, and one never answered the question about it");
   await a.getByRole("button", { name: /^צ׳אט/ }).click();
   await a.getByLabel("הודעה").fill("שלום לכולם");
   await a.getByRole("button", { name: "שליחה" }).click();

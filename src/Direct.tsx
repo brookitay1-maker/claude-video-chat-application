@@ -112,16 +112,18 @@ export default function DirectCall({ id, title, claude: withClaude, ai, seat, ch
       },
     }));
     let gone = false;
-    const tracks = [choices.audioEnabled && capture("audio", choices.audioDeviceId), choices.videoEnabled && capture("video", choices.videoDeviceId)];
-    Promise.allSettled(tracks).then(([a, v]) => {
-      const audio = a.status === "fulfilled" && a.value ? a.value : null;
-      const video = v.status === "fulfilled" && v.value ? v.value : null;
-      if (gone) { audio?.stop(); video?.stop(); return; }
-      if (a.status === "rejected" || v.status === "rejected") setNote("אין גישה למצלמה או למיקרופון. בדקו את הרשאות הדפדפן.");
+    // Everything starts by itself: a camera that is missing, busy or waiting for permission must not keep anyone from being heard.
+    m.start();
+    const heard = choices.audioEnabled ? capture("audio", choices.audioDeviceId).then((audio) => {
+      if (gone || now.current.audio) return audio.stop();
+      apply({ ...now.current, audio, mic: true });
+    }) : Promise.resolve();
+    heard.catch(() => setNote("אין גישה למיקרופון, ולכן לא שומעים אתכם. בדקו את הרשאות הדפדפן."));
+    if (choices.videoEnabled) capture("video", choices.videoDeviceId).then((video) => {
+      if (gone || now.current.video) return video.stop();
       camera.current = video;
-      apply({ audio, video, mic: !!audio, cam: !!video });
-      m.start();
-    });
+      apply({ ...now.current, video, cam: true });
+    }).catch(() => heard.then(() => { if (!gone && choices.audioEnabled) setNote("המצלמה לא זמינה, אבל שומעים אתכם."); }).catch(() => {}));
     const bye = () => { m.bye(); void api.leave(id, seat).catch(() => {}); };
     addEventListener("pagehide", bye);
     return () => {
