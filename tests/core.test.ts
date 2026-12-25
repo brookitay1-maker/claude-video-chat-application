@@ -142,6 +142,18 @@ describe("corrections", () => {
   });
 });
 
+describe("one question heard by two devices", () => {
+  it("is answered once, and a different question still is", async () => {
+    const m = await create({ password: "pw", claude: true });
+    expect((await call(m.id, "ask", { text: "קלוד מה הבירה של צרפת" }, as("a"))).data.answer).not.toBeNull();
+    expect((await call(m.id, "ask", { text: "קלאוד מה הבירה של צרפת" }, as("b"))).data.answer).toBeNull();
+    expect((await call(m.id, "ask", { text: "קלוד תסכם את הפגישה" }, as("b"))).data.answer).not.toBeNull();
+    clock += 9000;
+    expect((await call(m.id, "ask", { text: "קלוד מה הבירה של צרפת" }, as("b"))).data.answer).not.toBeNull();
+    expect(d.brain.answer).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe("hearing", () => {
   const audio = (seconds: number) => Buffer.alloc(seconds * 32_000).toString("base64");
   it("writes down speech only while Claude is in the call, and only short recordings", async () => {

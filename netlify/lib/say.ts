@@ -30,6 +30,6 @@ export async function sayRoute(req: Request, id: string, d: Pick<Deps, "kv" | "r
   const key = phrase ? `voice/phrase/${Buffer.from(text).toString("base64url").slice(-60)}` : `voice/${id}/${line}`;
   const kept = (await d.kv.get<string>(key))?.value;
   const sound = kept ? Buffer.from(kept, "base64") : await voice(text.slice(0, 700));
-  if (!kept) await d.kv.set(key, sound.toString("base64"));
+  if (!kept) await d.kv.set(key, sound.toString("base64")).catch((e) => console.error("could not keep the sound", e)); // still worth hearing
   return new Response(new Uint8Array(sound), { headers: { "content-type": "audio/wav", "cache-control": "no-store" } });
 }

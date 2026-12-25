@@ -125,7 +125,7 @@ export function heard(text: string): boolean {
 
 /** True when the microphone only picked up Claude's own voice from the speakers. */
 export function isEcho(text: string): boolean {
-  if (Date.now() > echoUntil) return false;
+  if (Date.now() > echoUntil || CLAUDE_NAME.test(text)) return false; // Claude never says its own name
   const w = words(text);
   return w.length > 0 && w.filter((x) => spoken.has(x)).length / w.length >= 0.7;
 }

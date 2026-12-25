@@ -62,11 +62,67 @@ const upstash = createServer(async (q, s) => {
   s.end(JSON.stringify({ result }));
 }).listen(8897);
 
-for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "LIVEKIT_URL"]) delete process.env[k];
+for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL", "LIVEKIT_URL"]) delete process.env[k];
+const { default: say } = await import("../.vercel/output/functions/say.func/index.mjs");
 const { default: api } = await import("../.vercel/output/functions/api.func/index.mjs");
+/** Stands in for Anthropic and Google: everything else about the build is real. */
+const get = globalThis.fetch;
+globalThis.fetch = async (u, o) => {
+  const url = String(u?.url ?? u);
+  if (url.startsWith("https://generativelanguage.googleapis.com/")) {
+    assert.equal(o.headers["x-goog-api-key"], "g-test");
+    return Response.json({ candidates: [{ content: { parts: [{ text: '{"text":"קלוד מה הבירה של צרפת"}' }] } }] });
+  }
+  if (!url.startsWith("https://api.anthropic.com/")) return get(u, o);
+  assert.equal(new Headers(o.headers).get("authorization"), "Bearer a-test");
+  const content = JSON.parse(o.body).messages[0].content;
+  const out = content.includes("<said by=") ? { addressed: true, answer: "הבירה של צרפת היא פריז." }
+    : content.includes("<new_lines>") ? { corrections: [] } : { overview: "דיברו על צרפת.", topics: [], decisions: [], actionItems: [], openQuestions: [] };
+  const ev = (type, d) => `event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`;
+  return new Response([
+    ev("message_start", { message: { id: "m", type: "message", role: "assistant", model: "claude-opus-5-6", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } }),
+    ev("content_block_start", { index: 0, content_block: { type: "text", text: "" } }),
+    ev("content_block_delta", { index: 0, delta: { type: "text_delta", text: JSON.stringify(out) } }),
+    ev("content_block_stop", { index: 0 }), ev("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } }), ev("message_stop", {}),
+  ].join(""), { headers: { "content-type": "text/event-stream" } });
+};
+
+/** The same site after the owner adds keys: a computer whose recognition is refused, so the server listens, answers aloud and sums up. */
+async function withClaude(open, enter) {
+  process.env.ANTHROPIC_API_KEY = "a-test";
+  process.env.GEMINI_API_KEY = "g-test";
+  const p = await open(base);
+  const sounds = [];
+  p.on("response", async (r) => { if (r.url().includes("/api/say/")) sounds.push([r.status(), r.headers()["content-type"], (await r.body()).length]); });
+  await p.getByRole("button", { name: "פתיחת שיחה" }).click();
+  await p.waitForURL(/\/m\//);
+  await p.addInitScript(() => {
+    window.SpeechRecognition = window.webkitSpeechRecognition = class {
+      start() { setTimeout(() => { this.onerror?.({ error: "not-allowed" }); this.onend?.(); }, 100); }
+      stop() {}
+    };
+  });
+  await p.reload();
+  await enter(p, "דנה");
+  if (!(await p.locator(".tile.claude").count())) await p.getByRole("button", { name: "צירוף Claude" }).click();
+  await p.locator(".claude", { hasText: "פריז" }).waitFor({ timeout: 20_000 });
+  console.log("ok: with keys, the server hears a computer whose recognition was refused, and Claude answers");
+  await p.waitForFunction(() => performance.getEntriesByType("resource").some((x) => x.name.includes("/api/say/")));
+  for (let i = 0; i < 100 && sounds.length < 2; i++) await p.waitForTimeout(100);
+  assert.ok(sounds.length >= 1 && sounds.every(([s, t, n]) => s === 200 && t === "audio/wav" && n > 20_000), JSON.stringify(sounds));
+  console.log("ok: Claude's own voice is packed and speaks", JSON.stringify(sounds));
+  await p.getByRole("button", { name: "השתקה" }).click(); // the fake microphone would keep asking
+  await p.waitForTimeout(1500);
+  p.on("dialog", (d) => d.accept());
+  await p.getByRole("button", { name: "סיום לכולם" }).click();
+  await p.waitForURL(/summary/);
+  await p.getByText("דיברו על צרפת.").waitFor({ timeout: 20_000 });
+  console.log("ok: summary after the call");
+}
 const TYPES = { html: "text/html", js: "text/javascript", css: "text/css", svg: "image/svg+xml" };
 const web = createServer(async (q, s) => {
   const path = new URL(q.url, "http://x").pathname;
+  if (path.startsWith("/api/say/")) return say(q, s);
   if (path.startsWith("/api/")) return api(q, s);
   const file = await readFile(`.vercel/output/static${path}`).catch(() => null);
   s.writeHead(200, { "content-type": file ? TYPES[path.split(".").pop()] ?? "application/octet-stream" : "text/html" });
@@ -131,6 +187,7 @@ try {
   for (const p of [a, b, c]) await p.getByRole("heading", { name: "השיחה הסתיימה" }).waitFor();
   assert.equal((await (await fetch(`${base}/api/meetings/${id}`)).json()).status, "done");
   console.log("ok: ending for everyone");
+  await withClaude(open, enter);
   assert.deepEqual(errors, []);
 } catch (e) {
   failed = true;

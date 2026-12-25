@@ -17,6 +17,9 @@ export function notReady(): Response | null {
 /** Until LiveKit is connected, calls run directly between browsers. */
 export const directMode = () => !process.env.LIVEKIT_URL;
 
+/** Where there are no background functions, the host sets this to keep working after the answer was sent. */
+export const host: { after?: (work: Promise<unknown>) => void } = {};
+
 /** Netlify supplies Claude by itself. Elsewhere it needs a key, and without one the calls work without Claude. */
 export const aiReady = () => !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_BASE_URL);
 
@@ -39,6 +42,7 @@ export function deps(direct = false): Deps {
     },
     async startSummary(id, origin) {
       if (!aiReady()) return runSummary(id, deps(direct), 0); // nothing was transcribed, so this only closes the call
+      if (host.after) return host.after(runSummary(id, deps(direct)));
       const m = (await kv.get<Meeting>(`meeting/${id}`))!.value;
       const r = await fetch(new URL("/api/internal/summarize", origin), {
         method: "POST",

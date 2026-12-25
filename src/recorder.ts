@@ -155,6 +155,7 @@ export class RecordedSpeech {
   }
 
   stop() {
+    if (this.stopped) return; // leaving and ending can both get here
     this.finish(); // the last sentence is still written down
     this.stopped = true;
     this.uploader.stop();

@@ -39,7 +39,7 @@ export class BrowserSpeech {
     const rec: Recognition = (this.rec = new Engine());
     rec.lang = "he-IL";
     rec.continuous = true;
-    rec.interimResults = true; // so that "stop" works before the sentence is over;
+    rec.interimResults = true; // so that "stop" works before the sentence is over
     let at = Date.now();
     rec.onresult = (e) => {
       this.failures = 0;
@@ -57,8 +57,9 @@ export class BrowserSpeech {
     rec.onerror = (e) => {
       if (e.error === "no-speech" || e.error === "aborted") return;
       console.warn("speech recognition:", e.error);
-      if (++this.failures >= 2) this.o.onTrouble(true);
-      if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "language-not-supported") this.wanted = false;
+      const refused = e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "language-not-supported";
+      if (refused) this.wanted = false; // it will not try again, so do not wait for a second failure
+      if (++this.failures >= 2 || refused) this.o.onTrouble(true);
     };
     // The browser ends the session every so often; keep going while the microphone is on.
     rec.onend = () => {

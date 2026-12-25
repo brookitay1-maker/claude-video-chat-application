@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { type Brain, DailyLimit, type PastCall } from "./claude.ts";
-import { CLAUDE_NAME } from "./name.ts";
+import { CLAUDE_NAME, sameWords } from "./name.ts";
 import { BYTES_PER_SECOND, MAX_SECONDS } from "./hear.ts";
 import type { Rooms } from "./livekit.ts";
 import { type Kv, update } from "./store.ts";
@@ -126,6 +126,20 @@ async function pastCalls(m: Meeting, kv: Kv): Promise<PastCall[]> {
   return calls.filter((c) => c !== null);
 }
 
+const SAME_ROOM_MS = 8000;
+/** False when someone else just asked the same thing: two devices in one room heard one question. */
+async function firstToAsk(id: string, who: string, said: string, d: Deps): Promise<boolean> {
+  const key = `asked/${id}`, mine = { who, said, t: d.now() };
+  if (await d.kv.set(key, [mine], null)) return true;
+  let first = true;
+  await update<(typeof mine)[]>(d.kv, key, (all) => {
+    const recent = all.filter((x) => mine.t - x.t < SAME_ROOM_MS);
+    first = !recent.some((x) => x.who !== who && sameWords(x.said, said));
+    return first ? [...recent, mine] : null;
+  });
+  return first;
+}
+
 /** What Claude keeps in mind however long the call gets: how it opened, and whatever people told Claude. */
 const remembered = (lines: SpokenLine[]) => lines.filter((l, i) => i < 20 || CLAUDE_NAME.test(l.text)).slice(0, 80);
 
@@ -236,6 +250,7 @@ export async function meetingRoute(req: Request, id: string, action: string, d: 
       const b = await body(req);
       const said = text(b.text, 1000);
       if (!said) return fail(400, "text is required");
+      if (b.typed !== true && !(await firstToAsk(id, who.identity, said, d))) return json({ answer: null });
       const before = await transcript(id, d.kv);
       // Spoken words reach the transcript by themselves; typed ones are added here so Claude remembers them too.
       if (b.typed === true) await append(id, who.identity, who.name, [{ id: randomBytes(8).toString("hex"), t: d.now(), text: said }], d.kv);

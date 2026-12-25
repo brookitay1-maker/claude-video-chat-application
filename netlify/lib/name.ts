@@ -19,3 +19,16 @@ const HELLO = new Set(["היי", "הי", "הלו", "שלום", "אתה", "hey", 
 export const isOnlyName = (text: string) => CLAUDE_NAME.test(text) && bareWords(text).every((w) => HELLO.has(w));
 /** The sentence opens with the name, so it is surely meant for Claude and not about it. */
 export const opensWithName = (text: string) => CLAUDE_NAME.test(text.trim().split(/\s+/).slice(0, 2).join(" "));
+
+const ASKING = new Set(["מה", "מי", "איפה", "איך", "למה", "מתי", "כמה", "האם", "איזה", "איזו", "אילו", "אתה", "לך", "יש", "בבקשה", "what", "who", "where", "how", "why", "when", "can", "please"]);
+/** The words right after the name speak to Claude: a question, "you", or a request such as "tell me". */
+export function surelyAsked(text: string): boolean {
+  const [next = ""] = bareWords(text).filter((w) => !HELLO.has(w) || w === "אתה");
+  return opensWithName(text) && (ASKING.has(next) || (/^ת[א-ת]{2,}$/.test(next) && !/^(תודה|תמיד|תוך|תחת)$/.test(next)));
+}
+/** Two phones in one room both hear the same question. */
+export function sameWords(a: string, b: string): boolean {
+  const x = new Set(bareWords(a)), y = new Set(bareWords(b));
+  const shared = [...x].filter((w) => y.has(w)).length;
+  return shared > 0 && shared / Math.min(x.size, y.size) >= 0.6;
+}
